@@ -1,0 +1,644 @@
+import 'package:flutter/material.dart';
+import 'sidebar.dart';
+import 'payments_screen.dart';
+import 'waterbill_screen.dart';
+import 'generate_md.dart';
+import 'services/api_service.dart';
+import 'monthly_dues_receipt.dart'; // ✅ Added import for the receipt
+
+class MonthlyDuesScreen extends StatefulWidget {
+  const MonthlyDuesScreen({super.key});
+
+  @override
+  State<MonthlyDuesScreen> createState() => _MonthlyDuesScreenState();
+}
+
+class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
+  List<dynamic> allBills = [];
+  List<dynamic> filteredBills = [];
+  List<dynamic> residents = [];
+  bool isLoading = true;
+  String currentStatusFilter = "ALL";
+  String currentMonthFilter = "ALL MONTHS";
+  final List<String> months = [
+    "ALL MONTHS",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    if (!mounted) return;
+    setState(() => isLoading = true);
+    try {
+      final results = await Future.wait([
+        ApiService.fetchAllUsers(),
+        ApiService.fetchAllPayments(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        residents = results[0];
+        allBills = (results[1] as List)
+            .where(
+              (bill) => bill['type'].toString().toLowerCase().contains('dues'),
+            )
+            .toList();
+        _applyFilters();
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+    }
+  }
+
+  void _applyFilters() {
+    setState(() {
+      filteredBills = allBills.where((bill) {
+        bool matchesStatus =
+            (currentStatusFilter == "ALL") ||
+            (bill['status'].toString().toUpperCase() ==
+                currentStatusFilter.toUpperCase());
+        bool matchesMonth =
+            (currentMonthFilter == "ALL MONTHS") ||
+            (bill['month'].toString().toUpperCase() ==
+                currentMonthFilter.toUpperCase());
+        return matchesStatus && matchesMonth;
+      }).toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color primaryTeal = const Color(0xFF176F63);
+    return Scaffold(
+      backgroundColor: const Color(0xFFE0E0E0),
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SideNav(activeRoute: '/payments'),
+          Expanded(
+            child: Column(
+              children: [
+                _buildHeader(),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.black, width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Row(
+                              children: [
+                                _buildSearchBar(),
+                                const SizedBox(width: 15),
+                                _buildMonthDropdown(),
+                                const SizedBox(width: 10),
+                                GestureDetector(
+                                  onTap: () => Navigator.pushReplacement(
+                                    context,
+                                    _noAnimationRoute(const PaymentsScreen()),
+                                  ),
+                                  child: _buildTabButton(
+                                    "ALL",
+                                    isActive: false,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                GestureDetector(
+                                  onTap: () => Navigator.pushReplacement(
+                                    context,
+                                    _noAnimationRoute(const WaterBillScreen()),
+                                  ),
+                                  child: _buildTabButton(
+                                    "WATER BILL",
+                                    isActive: false,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                _buildTabButton("MONTHLY DUES", isActive: true),
+                                const Spacer(),
+                                _buildGenerateDuesBtn(),
+                              ],
+                            ),
+                          ),
+                          _buildSummaryBox(),
+                          const SizedBox(height: 16),
+                          _buildTableHeaders(),
+                          Expanded(
+                            child: Container(
+                              color: Colors.grey[350],
+                              child: isLoading
+                                  ? Center(
+                                      child: CircularProgressIndicator(
+                                        color: primaryTeal,
+                                      ),
+                                    )
+                                  : filteredBills.isEmpty
+                                  ? const Center(
+                                      child: Text(
+                                        "NO RECORDS FOUND",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      padding: const EdgeInsets.all(8),
+                                      itemCount: filteredBills.length,
+                                      itemBuilder: (context, index) {
+                                        final bill = filteredBills[index];
+                                        final bool isPaid =
+                                            bill['status']
+                                                .toString()
+                                                .toUpperCase() ==
+                                            "PAID";
+                                        return Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8.0,
+                                          ),
+                                          child: _buildRow(
+                                            (bill['userName'] ?? "UNKNOWN")
+                                                .toString()
+                                                .toUpperCase(),
+                                            "MD",
+                                            "₱ ${bill['amount']}",
+                                            isPaid
+                                                ? "₱ ${bill['amount']}"
+                                                : "-",
+                                            bill['status']
+                                                .toString()
+                                                .toUpperCase(),
+                                            bill['month'].toString(),
+                                            bill['transactionNo']?.toString() ??
+                                                "N/A",
+                                            isPaid,
+                                            bill, // ✅ Pass the whole bill object for the View button
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Row(
+          children: const [
+            Icon(Icons.calendar_month, size: 30, color: Colors.orange),
+            SizedBox(width: 10),
+            Text(
+              "MONTHLY DUES",
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            ),
+          ],
+        ),
+        IconButton(onPressed: _loadData, icon: const Icon(Icons.refresh)),
+      ],
+    ),
+  );
+
+  Widget _buildSearchBar() => Expanded(
+    flex: 2,
+    child: Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: Colors.grey[300],
+        border: Border.all(color: Colors.black54),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: TextField(
+        onChanged: (val) {
+          setState(() {
+            filteredBills = allBills
+                .where(
+                  (b) => b['userName'].toString().toLowerCase().contains(
+                    val.toLowerCase(),
+                  ),
+                )
+                .toList();
+          });
+        },
+        decoration: const InputDecoration(
+          hintText: "SEARCH",
+          hintStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+          prefixIcon: Icon(Icons.search, size: 18),
+          border: InputBorder.none,
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildMonthDropdown() => Container(
+    height: 40,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: BoxDecoration(
+      color: Colors.grey[200],
+      border: Border.all(color: Colors.black54),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        value: currentMonthFilter,
+        icon: const Icon(
+          Icons.calendar_month,
+          size: 16,
+          color: Color(0xFF176F63),
+        ),
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          color: Colors.black,
+          fontSize: 12,
+        ),
+        onChanged: (val) {
+          setState(() => currentMonthFilter = val!);
+          _applyFilters();
+        },
+        items: months
+            .map(
+              (m) => DropdownMenuItem(value: m, child: Text(m.toUpperCase())),
+            )
+            .toList(),
+      ),
+    ),
+  );
+
+  Widget _buildTabButton(String label, {required bool isActive}) => Container(
+    height: 35,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: isActive ? Colors.white : Colors.grey[700],
+        fontWeight: FontWeight.bold,
+        fontSize: 10,
+      ),
+    ),
+  );
+
+  Widget _buildSummaryBox() {
+    double total = filteredBills.fold(
+      0,
+      (sum, item) => sum + (item['amount'] ?? 0),
+    );
+    double paid = filteredBills
+        .where((b) => b['status'].toString().toUpperCase() == "PAID")
+        .fold(0, (sum, item) => sum + (item['amount'] ?? 0));
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.black),
+        color: Colors.white,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "TOTAL DUES REVENUE: ₱ ${total.toStringAsFixed(2)}",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                  ),
+                ),
+                Text(
+                  "TOTAL COLLECTED: ₱ ${paid.toStringAsFixed(2)}",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11,
+                    color: Color(0xFF176F63),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          Column(
+            children: [
+              GestureDetector(
+                onTap: () {
+                  setState(() => currentStatusFilter = "ALL");
+                  _applyFilters();
+                },
+                child: _buildMiniFilter("ALL", currentStatusFilter == "ALL"),
+              ),
+              const SizedBox(height: 2),
+              GestureDetector(
+                onTap: () {
+                  setState(() => currentStatusFilter = "PAID");
+                  _applyFilters();
+                },
+                child: _buildMiniFilter("PAID", currentStatusFilter == "PAID"),
+              ),
+              const SizedBox(height: 2),
+              GestureDetector(
+                onTap: () {
+                  setState(() => currentStatusFilter = "UNPAID");
+                  _applyFilters();
+                },
+                child: _buildMiniFilter(
+                  "UNPAID",
+                  currentStatusFilter == "UNPAID",
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMiniFilter(String text, bool active) => Container(
+    width: 55,
+    height: 16,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: active ? const Color(0xFF176F63) : Colors.grey[400],
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 9,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+  );
+
+  Widget _buildTableHeaders() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+    decoration: const BoxDecoration(
+      border: Border(
+        top: BorderSide(color: Colors.black, width: 1.5),
+        bottom: BorderSide(color: Colors.black, width: 1.5),
+      ),
+    ),
+    child: Row(
+      children: const [
+        Expanded(
+          flex: 3,
+          child: Text(
+            "HOUSEHOLD NAME",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 1,
+          child: Text(
+            "TYPE",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "TOTAL BILL",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "TOTAL PAID",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "STATUS",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "MONTH",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "TRANS. NO",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            "ACTIONS",
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildRow(
+    String name,
+    String type,
+    String bill,
+    String paid,
+    String status,
+    String month,
+    String method,
+    bool isPaid,
+    dynamic billData, // ✅ Added data object
+  ) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: Colors.black),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: Text(
+            name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 9),
+          ),
+        ),
+        Expanded(
+          flex: 1,
+          child: Text(
+            type,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            bill,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            paid,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            status,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 9,
+              color: isPaid ? Colors.green : Colors.red,
+            ),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            month,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Text(
+            method,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 8),
+          ),
+        ),
+        Expanded(
+          flex: 2,
+          child: Column(
+            children: [
+              _buildActionBtn("VIEW", billData), // ✅ Pass data to button
+              const SizedBox(height: 2),
+              isPaid
+                  ? _buildActionBtn("ARCHIVE", null)
+                  : _buildActionBtn("REMIND", null),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildActionBtn(String label, dynamic billData) => GestureDetector(
+    onTap: () {
+      if (label == "VIEW" && billData != null) {
+        showDialog(
+          context: context,
+          builder: (context) => MonthlyDuesReceiptDialog(billData: billData),
+        );
+      }
+    },
+    child: Container(
+      width: 65,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFF176F63),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 8,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildGenerateDuesBtn() => ElevatedButton.icon(
+    onPressed: () async {
+      final result = await showDialog(
+        context: context,
+        builder: (context) => GenerateMonthlyDueDialog(residents: residents),
+      );
+      if (result != null) _loadData();
+    },
+    icon: const Icon(Icons.receipt_long, size: 16, color: Colors.white),
+    label: const Text(
+      "GENERATE DUES",
+      style: TextStyle(
+        color: Colors.white,
+        fontWeight: FontWeight.bold,
+        fontSize: 11,
+      ),
+    ),
+    style: ElevatedButton.styleFrom(
+      backgroundColor: const Color(0xFF176F63),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+    ),
+  );
+
+  PageRouteBuilder _noAnimationRoute(Widget screen) => PageRouteBuilder(
+    pageBuilder: (_, __, ___) => screen,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+  );
+}

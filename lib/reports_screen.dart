@@ -1,0 +1,615 @@
+import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'sidebar.dart';
+import 'config.dart';
+
+// DATA MODEL expanded to handle both Incidents and Audit Logs
+class Report {
+  final String id;
+  final String title;
+  final String reporter;
+  final String module; // "INCIDENT" or "AUDIT"
+  final String date;
+  final String status;
+  final String description;
+  final String location;
+  final String? image;
+
+  Report({
+    required this.id,
+    required this.title,
+    required this.reporter,
+    required this.module,
+    required this.date,
+    required this.status,
+    required this.description,
+    required this.location,
+    this.image,
+  });
+}
+
+class ReportsScreen extends StatefulWidget {
+  const ReportsScreen({super.key});
+
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  String activeModule = "ALL";
+  String activeStatus = "ALL";
+  List<Report> allReports = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchAllData();
+  }
+
+  // --- 1. FETCH BOTH INCIDENTS AND AUDIT TRAIL ---
+  Future<void> _fetchAllData() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      final incidentUrl = Uri.parse('${AppConfig.apiUrl}/incidents');
+      final auditUrl = Uri.parse('${AppConfig.apiUrl}/audit');
+
+      final responses = await Future.wait([
+        http
+            .get(incidentUrl, headers: {"Authorization": "Bearer $token"})
+            .timeout(const Duration(seconds: 10)),
+        http
+            .get(auditUrl, headers: {"Authorization": "Bearer $token"})
+            .timeout(const Duration(seconds: 10)),
+      ]);
+
+      List<Report> tempReports = [];
+
+      // Parse Incidents (Index 0)
+      if (responses[0].statusCode == 200) {
+        final List<dynamic> incidentData = jsonDecode(responses[0].body);
+        tempReports.addAll(
+          incidentData.map((json) {
+            String reporterName = "RESIDENT";
+            if (json['userName'] != null) {
+              reporterName = json['userName'];
+            } else if (json['user'] != null && json['user'] is Map) {
+              reporterName = json['user']['name'] ?? "RESIDENT";
+            }
+
+            return Report(
+              id: json['_id'] ?? '',
+              title: (json['category'] ?? 'General').toString().toUpperCase(),
+              reporter: reporterName.toString().toUpperCase(),
+              module: "INCIDENT",
+              date: json['createdAt']?.toString().substring(0, 10) ?? "N/A",
+              status: (json['status'] ?? 'PENDING').toString().toUpperCase(),
+              description: json['description'] ?? '',
+              location: json['location'] ?? 'N/A',
+              // Check for both possible image keys
+              image: json['incidentPhoto'] ?? json['image'],
+            );
+          }),
+        );
+      }
+
+      // Parse Audit Trail (Index 1)
+      if (responses[1].statusCode == 200) {
+        final List<dynamic> auditData = jsonDecode(responses[1].body);
+        tempReports.addAll(
+          auditData.map(
+            (json) => Report(
+              id: json['_id'] ?? '',
+              title: (json['action'] ?? 'SYSTEM LOG').toString().toUpperCase(),
+              reporter: (json['adminName'] ?? 'SYSTEM')
+                  .toString()
+                  .toUpperCase(),
+              module: "AUDIT",
+              date:
+                  (json['timestamp'] ?? json['createdAt'])
+                      ?.toString()
+                      .substring(0, 10) ??
+                  "N/A",
+              status: "LOGGED",
+              description: json['details'] ?? 'No extra details.',
+              location: "SYSTEM",
+              image: null,
+            ),
+          ),
+        );
+      }
+
+      setState(() {
+        tempReports.sort((a, b) => b.date.compareTo(a.date));
+        allReports = tempReports;
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint("Global Fetch Error: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  // --- 2. UPDATE INCIDENT STATUS (DONE BUTTON) ---
+  Future<void> _updateStatus(String id, String newStatus) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      debugPrint("🚀 Updating Incident $id to $newStatus...");
+
+      final url = Uri.parse('${AppConfig.apiUrl}/incidents/$id');
+      final response = await http.patch(
+        url,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer $token",
+        },
+        body: jsonEncode({"status": newStatus.toLowerCase()}),
+      );
+
+      if (response.statusCode == 200) {
+        debugPrint("✅ Update Success!");
+        _fetchAllData(); // Refresh the list
+      } else {
+        debugPrint("❌ Update Failed: ${response.body}");
+      }
+    } catch (e) {
+      debugPrint("Update Error: $e");
+    }
+  }
+
+  // --- 3. SHOW DETAILS DIALOG ---
+  void _showReportDetails(Report report) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        title: Text(
+          report.title,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _detailRow("Type:", report.module),
+              _detailRow("User:", report.reporter),
+              _detailRow("Date:", report.date),
+              _detailRow("Location:", report.location),
+              const Divider(),
+              const Text(
+                "CONTENT:",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              Text(report.description),
+              if (report.image != null && report.image!.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    '${AppConfig.apiUrl}/${report.image}',
+                    errorBuilder: (c, e, s) =>
+                        const Text("Could not load image proof."),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("CLOSE"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String l, String v) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Text("$l ", style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(v),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFE0E0E0),
+      body: Row(
+        children: [
+          const SideNav(activeRoute: '/reports'),
+          Expanded(
+            child: Column(
+              children: [
+                _buildHeader(),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.black, width: 1.5),
+                      ),
+                      child: Column(
+                        children: [
+                          _buildFilterControls(),
+                          _buildTableHeader(),
+                          Expanded(
+                            child: Container(
+                              color: Colors.grey[350],
+                              child: _isLoading
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        color: Color(0xFF176F63),
+                                      ),
+                                    )
+                                  : RefreshIndicator(
+                                      onRefresh: _fetchAllData,
+                                      child: ListView(
+                                        padding: const EdgeInsets.all(8),
+                                        children: _buildListContent(),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildListContent() {
+    final filtered = allReports.where((report) {
+      bool matchesModule =
+          (activeModule == "ALL") || (report.module == activeModule);
+      bool matchesStatus =
+          (activeStatus == "ALL") ||
+          (report.status.trim().toUpperCase() ==
+              activeStatus.trim().toUpperCase());
+      return matchesModule && matchesStatus;
+    }).toList();
+
+    if (filtered.isEmpty) {
+      return [
+        const Center(
+          child: Padding(
+            padding: EdgeInsets.all(50),
+            child: Text(
+              "NO DATA MATCHES FILTERS",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      ...filtered.map(
+        (report) => Padding(
+          padding: const EdgeInsets.only(bottom: 8.0),
+          child: _buildTableRow(report),
+        ),
+      ),
+      const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Text("END OF LIST", style: TextStyle(color: Colors.grey)),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildTableRow(Report report) {
+    bool isPending = report.status == "PENDING" || report.status == "PENDING ";
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: Colors.black),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(
+              report.title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              report.reporter,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              report.module,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 11,
+                color: report.module == "AUDIT" ? Colors.blue : Colors.black,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              report.date,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              report.status,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 11,
+                color:
+                    (report.status == "RESOLVED" || report.status == "LOGGED")
+                    ? Colors.green
+                    : Colors.orange,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Column(
+              children: [
+                _buildActionBtn("VIEW", () => _showReportDetails(report)),
+                // Ensure the button shows for BOTH Incident and Pending
+                if (report.module == "INCIDENT" && isPending)
+                  _buildActionBtn(
+                    "DONE",
+                    () => _updateStatus(report.id, "resolved"),
+                    color: Colors.green,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionBtn(
+    String label,
+    VoidCallback onTap, {
+    Color color = const Color(0xFF176F63),
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: SizedBox(
+        width: 70,
+        height: 22,
+        child: ElevatedButton(
+          onPressed: onTap,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.assessment_outlined, size: 40),
+              SizedBox(width: 12),
+              Text(
+                "REPORTS & AUDIT",
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 30),
+            onPressed: _fetchAllData,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterControls() {
+    return Padding(
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 200,
+                height: 35,
+                child: TextField(
+                  decoration: InputDecoration(
+                    hintText: "SEARCH",
+                    prefixIcon: const Icon(Icons.search),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              _buildModuleTab("ALL"),
+              const SizedBox(width: 8),
+              _buildModuleTab("INCIDENT"),
+              const SizedBox(width: 8),
+              _buildModuleTab("AUDIT"),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _buildStatusTab("ALL")),
+              const SizedBox(width: 10),
+              Expanded(child: _buildStatusTab("PENDING")),
+              const SizedBox(width: 10),
+              Expanded(child: _buildStatusTab("RESOLVED")),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModuleTab(String label) {
+    bool isActive = activeModule == label;
+    return InkWell(
+      onTap: () => setState(() => activeModule = label),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isActive ? Colors.white : Colors.black,
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusTab(String label) {
+    bool isActive = activeStatus == label;
+    return InkWell(
+      onTap: () => setState(() => activeStatus = label),
+      child: Container(
+        height: 35,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isActive ? Colors.white : Colors.black,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTableHeader() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(
+          top: BorderSide(width: 1.5),
+          bottom: BorderSide(width: 1.5),
+        ),
+      ),
+      child: Row(
+        children: const [
+          Expanded(
+            flex: 3,
+            child: Text(
+              "TITLE / ACTION",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              "USER",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              "MODULE",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              "DATE",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              "STATUS",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              "ACTIONS",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
