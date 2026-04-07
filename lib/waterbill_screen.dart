@@ -23,7 +23,13 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   bool isLoading = true;
   String currentStatusFilter = "ALL";
   String currentMonthFilter = "ALL MONTHS";
+
   final TextEditingController _searchController = TextEditingController();
+
+  // ✅ Rate Controller (Default 25.00)
+  final TextEditingController _rateController = TextEditingController(
+    text: "25.00",
+  );
 
   final List<String> months = [
     "ALL MONTHS",
@@ -95,7 +101,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
 
   Future<void> _sendReminder(dynamic bill) async {
     final String userName = bill['userName'] ?? "Resident";
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text("Sending email reminder to $userName...")),
     );
@@ -110,23 +115,16 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
       if (response.statusCode == 200) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Email reminder successfully sent to $userName!"),
-            backgroundColor: const Color(0xFF176F63),
-            behavior: SnackBarBehavior.floating,
+          const SnackBar(
+            content: Text("Email reminder successfully sent!"),
+            backgroundColor: Color(0xFF176F63),
           ),
         );
-      } else {
-        throw Exception("Failed to send reminder");
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Error: Could not send email reminder."),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-        ),
+        const SnackBar(content: Text("Error: Could not send reminder.")),
       );
     }
   }
@@ -190,6 +188,9 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                                   ),
                                 ),
                                 const Spacer(),
+                                // ✅ UI CHANGE: Rate input is now beside the button
+                                _buildRateInput(),
+                                const SizedBox(width: 10),
                                 _buildGenerateWaterBtn(),
                               ],
                             ),
@@ -229,10 +230,7 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                                           padding: const EdgeInsets.only(
                                             bottom: 8.0,
                                           ),
-                                          child: _buildRow(
-                                            bill,
-                                            isPaid,
-                                          ), // Fixed call
+                                          child: _buildRow(bill, isPaid),
                                         );
                                       },
                                     ),
@@ -290,6 +288,34 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
           prefixIcon: Icon(Icons.search, size: 18),
           border: InputBorder.none,
         ),
+      ),
+    ),
+  );
+
+  // ✅ Rate Input beside the Generate button
+  Widget _buildRateInput() => Container(
+    width: 110,
+    height: 40,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: const Color(0xFF176F63), width: 1.5),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: TextField(
+      controller: _rateController,
+      keyboardType: TextInputType.number,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 13,
+        color: Colors.black,
+      ),
+      decoration: const InputDecoration(
+        prefixText: "₱",
+        suffixText: "/m³",
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(vertical: 10),
       ),
     ),
   );
@@ -363,27 +389,25 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "TOTAL WATER REVENUE: ₱ ${total.toStringAsFixed(2)}",
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 13,
-                  ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "TOTAL WATER REVENUE: ₱ ${total.toStringAsFixed(2)}",
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 13,
                 ),
-                Text(
-                  "TOTAL COLLECTED: ₱ ${paid.toStringAsFixed(2)}",
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                    color: Color(0xFF176F63),
-                  ),
+              ),
+              Text(
+                "TOTAL COLLECTED: ₱ ${paid.toStringAsFixed(2)}",
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 11,
+                  color: Color(0xFF176F63),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
           const Spacer(),
           Column(
@@ -517,7 +541,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     ),
   );
 
-  // ✅ FIXED: Corrected logic here to use the 'bill' object properly
   Widget _buildRow(dynamic bill, bool isPaid) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
@@ -636,9 +659,16 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     onPressed: () async {
       final residentsList = await ApiService.fetchAllUsers();
       if (!mounted) return;
+
+      // Pass the dynamic rate
+      final double currentRate = double.tryParse(_rateController.text) ?? 25.0;
+
       final result = await showDialog(
         context: context,
-        builder: (context) => GenerateWaterBillDialog(residents: residentsList),
+        builder: (context) => GenerateWaterBillDialog(
+          residents: residentsList,
+          waterRate: currentRate,
+        ),
       );
       if (result == true) _loadData();
     },

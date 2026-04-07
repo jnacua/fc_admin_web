@@ -87,7 +87,6 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
                                   final filteredList = snapshot.data!.where((
                                     user,
                                   ) {
-                                    // Use '??' to provide empty strings if database values are null
                                     final status = (user['status'] ?? 'pending')
                                         .toString()
                                         .toUpperCase();
@@ -103,8 +102,11 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
                                     final email = (user['email'] ?? '')
                                         .toString()
                                         .toUpperCase();
+
+                                    // Use trim and uppercase to ensure matching works
                                     final type = (user['type'] ?? 'OWNER')
                                         .toString()
+                                        .trim()
                                         .toUpperCase();
 
                                     // 1. Role Check
@@ -175,7 +177,9 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
                                           res,
                                           res['name'] ?? "No Name",
                                           res['blockLot'] ?? "N/A",
-                                          res['type'] ?? "OWNER",
+                                          (res['type'] ?? "OWNER")
+                                              .toString()
+                                              .toUpperCase(),
                                           res['mobileNumber'] ?? "N/A",
                                           res['email'] ?? "N/A",
                                           (res['status'] ?? "ACTIVE")
@@ -549,10 +553,15 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
                 const SizedBox(height: 3),
                 _buildActionBtn(
                   "EDIT",
-                  onTap: () => showDialog(
-                    context: context,
-                    builder: (context) => const EditResidentDialog(),
-                  ).then((_) => _refreshData()),
+                  onTap: () async {
+                    final result = await showDialog(
+                      context: context,
+                      builder: (context) => EditResidentDialog(resident: res),
+                    );
+                    if (result == true) {
+                      _refreshData();
+                    }
+                  },
                 ),
                 const SizedBox(height: 3),
                 _buildActionBtn(

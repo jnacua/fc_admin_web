@@ -332,6 +332,35 @@ class ApiService {
     }
   }
 
+  // ✅ ADDED: Update User Profile (for Edit function)
+  static Future<bool> updateUser(
+    String userId,
+    Map<String, dynamic> updatedData,
+  ) async {
+    try {
+      final token = await _getToken();
+      final response = await http.put(
+        Uri.parse('$baseUrl/auth/update-profile/$userId'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(updatedData),
+      );
+
+      if (response.statusCode == 200) {
+        debugPrint("✅ User updated successfully");
+        return true;
+      } else {
+        debugPrint("❌ Failed to update user: ${response.body}");
+        return false;
+      }
+    } catch (e) {
+      debugPrint("🌐 API Error updating user: $e");
+      return false;
+    }
+  }
+
   static Future<Map<String, dynamic>> archiveUser(String userId) async {
     return await updateUserStatus(userId, 'archived');
   }

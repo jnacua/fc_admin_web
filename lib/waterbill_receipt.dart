@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 class WaterBillReceiptDialog extends StatelessWidget {
   final Map<String, dynamic> billData;
 
-  // ✅ Constructor to receive the actual bill data from the generator
   const WaterBillReceiptDialog({super.key, required this.billData});
 
   @override
   Widget build(BuildContext context) {
     // --- DYNAMIC CALCULATIONS ---
-    // Extract data from the billData map provided by the generator dialog
     final String name = (billData['userName'] ?? "RESIDENT")
         .toString()
         .toUpperCase();
@@ -19,13 +17,16 @@ class WaterBillReceiptDialog extends StatelessWidget {
     final double curr = (billData['currReading'] ?? 0.0).toDouble();
     final double consumption = curr - prev;
     final double rate = (billData['ratePerCubic'] ?? 25.0).toDouble();
-    final double maintenanceFee = 50.0;
 
-    // Calculate total precisely
+    // ✅ Maintenance Fee removed (set to 0.0)
+    final double maintenanceFee = 0.0;
+
+    // Calculate total based only on consumption and rate
     final double consumptionFee = consumption * rate;
-    final double totalAmount = consumptionFee + maintenanceFee;
+    final double totalAmount =
+        consumptionFee; // Maintenance fee is no longer added
 
-    // Formatting date (removing time part if ISO string)
+    // Formatting date
     String dueDate = billData['dueDate'].toString();
     if (dueDate.contains('T')) {
       dueDate = dueDate.split('T')[0];
@@ -34,9 +35,8 @@ class WaterBillReceiptDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.all(20),
       child: SizedBox(
-        width: 550, // Fixed width to look like a paper receipt
+        width: 550,
         child: SingleChildScrollView(
           child: Stack(
             children: [
@@ -48,7 +48,7 @@ class WaterBillReceiptDialog extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // --- HEADER (Logo + Address) ---
+                    // --- HEADER ---
                     Row(
                       children: [
                         Container(
@@ -122,17 +122,14 @@ class WaterBillReceiptDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
 
-                    // --- SECTION 2: PREVIOUS BILLING ---
+                    // --- SECTION 2: BILLING SUMMARY ---
                     _buildSectionHeader("BILLING SUMMARY"),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: _bodyDecoration(),
                       child: Column(
                         children: [
-                          _buildRow(
-                            "MAINTENANCE FEE (FIXED):",
-                            "₱ ${maintenanceFee.toStringAsFixed(2)}",
-                          ),
+                          // ✅ Maintenance fee row removed from here
                           _buildRow(
                             "RATE PER CUBIC (m³):",
                             "₱ ${rate.toStringAsFixed(2)}",
@@ -150,7 +147,7 @@ class WaterBillReceiptDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
 
-                    // --- SECTION 3: CURRENT BILLING (Grid) ---
+                    // --- SECTION 3: CURRENT BILLING DETAILS ---
                     _buildSectionHeader("CURRENT BILLING DETAILS"),
                     Container(
                       decoration: _bodyDecoration(),
@@ -158,7 +155,6 @@ class WaterBillReceiptDialog extends StatelessWidget {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Column 1: Water Reading
                             Expanded(
                               flex: 4,
                               child: Column(
@@ -206,8 +202,6 @@ class WaterBillReceiptDialog extends StatelessWidget {
                               width: 1,
                               color: Colors.black,
                             ),
-
-                            // Column 2: Charges
                             Expanded(
                               flex: 3,
                               child: Column(
@@ -218,18 +212,19 @@ class WaterBillReceiptDialog extends StatelessWidget {
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          "MAINTENANCE FEE",
+                                      children: const [
+                                        // ✅ Charges column now only shows 0.00 or generic text
+                                        Text(
+                                          "OTHER CHARGES",
                                           style: TextStyle(
                                             fontSize: 8,
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                        const SizedBox(height: 4),
+                                        SizedBox(height: 4),
                                         Text(
-                                          "₱ ${maintenanceFee.toStringAsFixed(2)}",
-                                          style: const TextStyle(
+                                          "₱ 0.00",
+                                          style: TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w900,
                                           ),
@@ -244,8 +239,6 @@ class WaterBillReceiptDialog extends StatelessWidget {
                               width: 1,
                               color: Colors.black,
                             ),
-
-                            // Column 3: Less
                             Expanded(
                               flex: 3,
                               child: Column(
@@ -284,7 +277,7 @@ class WaterBillReceiptDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
 
-                    // --- FOOTER: AMOUNT DUE ---
+                    // --- FOOTER ---
                     Center(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -316,8 +309,6 @@ class WaterBillReceiptDialog extends StatelessWidget {
                   ],
                 ),
               ),
-
-              // CLOSE BUTTON (X)
               Positioned(
                 top: 5,
                 right: 5,
@@ -337,8 +328,7 @@ class WaterBillReceiptDialog extends StatelessWidget {
     );
   }
 
-  // --- HELPER WIDGETS ---
-
+  // --- HELPERS ---
   Widget _buildSectionHeader(String title) {
     return Container(
       width: double.infinity,

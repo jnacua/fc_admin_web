@@ -13,21 +13,33 @@ class GenerateMonthlyDueDialog extends StatefulWidget {
 }
 
 class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
-  bool isAutoGenerate = true;
   bool isSubmitting = false;
 
-  // Controllers for editable fields
+  // Controller for the amount
   final TextEditingController amountController = TextEditingController(
     text: "200.00",
   );
-  final TextEditingController scheduleController = TextEditingController(
-    text: "EVERY 1st WEEK OF THE MONTH",
-  );
+
+  // ✅ Month Dropdown State
+  String selectedMonth = "April";
+  final List<String> months = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
 
   @override
   void dispose() {
     amountController.dispose();
-    scheduleController.dispose();
     super.dispose();
   }
 
@@ -51,11 +63,11 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
     for (var resident in widget.residents) {
       final success = await ApiService.generateBill({
         "userId": resident['_id'],
-        "userName": resident['name'], // Helpful for your table view
+        "userName": resident['name'],
         "amount": billAmount,
         "type": "Monthly Dues",
         "status": "UNPAID",
-        "month": "April", // You can make this dynamic
+        "month": selectedMonth, // ✅ Uses the selected month from dropdown
         "year": 2026,
       });
       if (success) successCount++;
@@ -66,8 +78,9 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
       Navigator.pop(context); // Close dialog
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: const Color(0xFF176F63),
           content: Text(
-            "Successfully posted bills to $successCount residents!",
+            "Successfully posted $selectedMonth bills to $successCount residents!",
           ),
         ),
       );
@@ -108,59 +121,14 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
                         hint: "₱ 200.00",
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
 
-                    // ROW 2: SCHEDULE
-                    _buildRow(
-                      "SCHEDULE BILLING:",
-                      _buildEditableTextField(
-                        controller: scheduleController,
-                        hint: "Schedule",
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ROW 3: TOGGLE
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          "AUTO GENERATE BILLS:",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Transform.scale(
-                          scale: 1.2,
-                          child: Switch(
-                            value: isAutoGenerate,
-                            activeColor: Colors.white,
-                            activeTrackColor: const Color(0xFF176F63),
-                            inactiveThumbColor: Colors.black,
-                            inactiveTrackColor: Colors.grey[300],
-                            onChanged: (val) {
-                              setState(() => isAutoGenerate = val);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
+                    // ROW 2: MONTH DROPDOWN (Replaced Schedule)
+                    _buildRow("SELECT BILLING MONTH:", _buildMonthDropdown()),
                   ],
                 ),
               ),
-              const SizedBox(height: 30),
-
-              // --- MIDDLE BUTTONS (Grey) ---
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildGreyButton("GENERATE BILL"),
-                  const SizedBox(width: 20),
-                  _buildGreyButton("VIEW BILL"),
-                ],
-              ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 50),
 
               // --- BOTTOM BUTTONS (Action) ---
               Row(
@@ -243,7 +211,7 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
     required String hint,
   }) {
     return Container(
-      height: 35,
+      height: 40,
       decoration: BoxDecoration(
         color: Colors.grey[300],
         border: Border.all(color: Colors.black54),
@@ -257,27 +225,38 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
           hintText: hint,
           border: InputBorder.none,
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
         ),
       ),
     );
   }
 
-  Widget _buildGreyButton(String text) {
-    return SizedBox(
-      width: 140,
-      height: 35,
-      child: ElevatedButton(
-        onPressed: () {},
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.grey[300],
-          foregroundColor: Colors.grey[700],
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        ),
-        child: Text(
-          text,
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+  Widget _buildMonthDropdown() {
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.grey[300],
+        border: Border.all(color: Colors.black54),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: selectedMonth,
+          isExpanded: true,
+          style: const TextStyle(
+            color: Colors.black,
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+          ),
+          onChanged: (String? newValue) {
+            setState(() {
+              selectedMonth = newValue!;
+            });
+          },
+          items: months.map<DropdownMenuItem<String>>((String value) {
+            return DropdownMenuItem<String>(value: value, child: Text(value));
+          }).toList(),
         ),
       ),
     );

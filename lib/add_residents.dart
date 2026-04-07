@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'services/api_service.dart'; // Ensure this path is correct
+import 'services/api_service.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'config.dart';
@@ -34,51 +34,62 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
     setState(() => _isSaving = true);
 
     try {
-      // Logic: Create a new user with 'active' status directly
-      // Since your backend /register is for mobile, we'll create a simplified
-      // object or use a specific admin-add route if you have one.
-
-      final response = await http.post(
-        Uri.parse('${AppConfig.apiUrl}/auth/register'),
-        body: {
-          'name': _nameController.text.trim(),
-          'email': _emailController.text.trim(),
-          'mobileNumber': _contactController.text.trim(),
-          'blockLot': "B ${_blockController.text} L ${_lotController.text}",
-          'type': selectedType,
-          'password': 'Password123!', // Default password for new manual adds
-          'role': 'resident',
-        },
-      );
+      // ✅ TARGET: Direct to Homeowners (status: active)
+      final response = await http
+          .post(
+            Uri.parse('${AppConfig.apiUrl}/auth/register'),
+            body: {
+              'name': _nameController.text.trim(),
+              'email': _emailController.text.trim(),
+              'mobileNumber': _contactController.text.trim(),
+              'blockLot':
+                  "B ${_blockController.text.trim()} L ${_lotController.text.trim()}",
+              'type': selectedType, // OWNER or TENANT
+              'password': 'Password123!', // Default password
+              'role': 'resident',
+              'status':
+                  'active', // ✅ KEY CHANGE: This makes them appear in Homeowners instantly
+            },
+          )
+          .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        // After successful registration, we immediately set them to 'active'
-        final newUser = jsonDecode(response.body);
-        // Note: You might need to adjust the backend to return the ID or handle auto-activation
-
         if (mounted) {
-          Navigator.pop(context, true); // Close and tell parent to refresh
+          // Success! Return true to HomeownersScreen to trigger _refreshData()
+          Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              backgroundColor: Colors.green,
-              content: Text("Resident added successfully!"),
+              backgroundColor: Color(0xFF176F63),
+              content: Text("Resident added directly to Homeowners list!"),
             ),
           );
         }
       } else {
-        throw Exception(
-          jsonDecode(response.body)['message'] ?? "Failed to save",
-        );
+        final errorBody = jsonDecode(response.body);
+        throw Exception(errorBody['message'] ?? "Failed to save");
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(backgroundColor: Colors.red, content: Text("Error: $e")),
+          SnackBar(
+            backgroundColor: Colors.red,
+            content: Text("Error: ${e.toString()}"),
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _blockController.dispose();
+    _lotController.dispose();
+    _contactController.dispose();
+    _emailController.dispose();
+    super.dispose();
   }
 
   @override
@@ -95,9 +106,19 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                "ADD RESIDENT",
+                "ADD NEW HOMEOWNER",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Adding a resident here will set them as ACTIVE immediately.",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 30),
               Padding(
@@ -108,7 +129,7 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                     _buildLabel("NAME"),
                     const SizedBox(height: 8),
                     _buildInputBox(
-                      hint: "ENTER NAME OF RESIDENT",
+                      hint: "ENTER FULL NAME",
                       controller: _nameController,
                     ),
                     const SizedBox(height: 16),
@@ -123,7 +144,7 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                               _buildLabel("BLOCK:"),
                               const SizedBox(height: 8),
                               _buildInputBox(
-                                hint: "ENTER BLOCK",
+                                hint: "BLOCK #",
                                 controller: _blockController,
                               ),
                             ],
@@ -138,7 +159,7 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                               _buildLabel("LOT:"),
                               const SizedBox(height: 8),
                               _buildInputBox(
-                                hint: "ENTER LOT",
+                                hint: "LOT #",
                                 controller: _lotController,
                               ),
                             ],
@@ -162,14 +183,14 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                     _buildLabel("CONTACT NUMBER"),
                     const SizedBox(height: 8),
                     _buildInputBox(
-                      hint: "ENTER CONTACT NUMBER",
+                      hint: "09XXXXXXXXX",
                       controller: _contactController,
                     ),
                     const SizedBox(height: 16),
                     _buildLabel("EMAIL"),
                     const SizedBox(height: 8),
                     _buildInputBox(
-                      hint: "ENTER EMAIL ADDRESS",
+                      hint: "EMAIL@EXAMPLE.COM",
                       controller: _emailController,
                     ),
                   ],
@@ -224,7 +245,7 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                               ),
                             )
                           : const Text(
-                              "SAVE",
+                              "SAVE RESIDENT",
                               style: TextStyle(fontWeight: FontWeight.w900),
                             ),
                     ),

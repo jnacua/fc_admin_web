@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'services/api_service.dart';
 import 'waterbill_receipt.dart';
-import 'package:intl/intl.dart'; // ✅ Make sure to run 'flutter pub add intl'
+import 'package:intl/intl.dart';
 
 class GenerateWaterBillDialog extends StatefulWidget {
   final List<dynamic> residents;
-  const GenerateWaterBillDialog({super.key, required this.residents});
+  final double waterRate; // ✅ NEW: Accepts the rate from the main screen
+
+  const GenerateWaterBillDialog({
+    super.key,
+    required this.residents,
+    required this.waterRate, // ✅ Required in constructor
+  });
 
   @override
   State<GenerateWaterBillDialog> createState() =>
@@ -17,10 +23,8 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
   final TextEditingController _currReadingController = TextEditingController();
   final TextEditingController _dueDateController = TextEditingController();
 
-  // ✅ Changed to a simple String to track Dropdown selection
   String selectedMonth = "JANUARY";
 
-  // ✅ List of months for the dropdown
   final List<String> months = [
     "JANUARY",
     "FEBRUARY",
@@ -38,20 +42,17 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
 
   String? selectedUserId;
   bool isSaving = false;
-
   late List<dynamic> filteredResidents;
 
   @override
   void initState() {
     super.initState();
-    // ✅ Filter out admins or users without names to prevent dropdown errors
     filteredResidents = widget.residents.where((user) {
       final name = user['name']?.toString() ?? '';
       return name.isNotEmpty;
     }).toList();
   }
 
-  // ✅ Function to show the Calendar Picker
   Future<void> _selectDate(BuildContext context) async {
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -62,9 +63,9 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF176F63), // Header background color
-              onPrimary: Colors.white, // Header text color
-              onSurface: Colors.black, // Body text color
+              primary: Color(0xFF176F63),
+              onPrimary: Colors.white,
+              onSurface: Colors.black,
             ),
           ),
           child: child!,
@@ -99,15 +100,16 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
     double curr = double.tryParse(_currReadingController.text) ?? 0;
     double consumption = curr - prev;
 
+    // ✅ Calculation now uses widget.waterRate instead of hardcoded 25.0
     final billData = {
       "userId": selectedUserId,
       "userName": selectedResident['name'],
       "type": "Water Bill",
-      "month": selectedMonth, // ✅ Uses the dropdown value
+      "month": selectedMonth,
       "prevReading": prev,
       "currReading": curr,
-      "ratePerCubic": 25.0,
-      "amount": consumption * 25.0,
+      "ratePerCubic": widget.waterRate, // ✅ Dynamic Rate
+      "amount": consumption * widget.waterRate, // ✅ Dynamic Calculation
       "status": "UNPAID",
       "dueDate": _dueDateController.text.isEmpty
           ? DateTime.now().add(const Duration(days: 15)).toIso8601String()
@@ -120,7 +122,6 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
 
     if (success) {
       Navigator.pop(context, true);
-      // ✅ Pass the actual billData to the receipt dialog to remove dummy data
       showDialog(
         context: context,
         builder: (context) => WaterBillReceiptDialog(billData: billData),
@@ -153,6 +154,16 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
               ),
+              const SizedBox(height: 8),
+              // ✅ Visual indicator of the rate being used
+              Text(
+                "CURRENT RATE: ₱ ${widget.waterRate.toStringAsFixed(2)} / m³",
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.blue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 24),
               const Text(
                 "ACCOUNT INFORMATION",
@@ -184,7 +195,6 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        // ✅ Calendar Selectable Date Field
                         Expanded(
                           child: Row(
                             children: [
@@ -234,7 +244,6 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
                           ),
                         ),
                         const SizedBox(width: 20),
-                        // ✅ Billing Month Dropdown
                         Expanded(
                           child: Row(
                             children: [
@@ -273,11 +282,8 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
                                           ),
                                         );
                                       }).toList(),
-                                      onChanged: (val) {
-                                        setState(() {
-                                          selectedMonth = val!;
-                                        });
-                                      },
+                                      onChanged: (val) =>
+                                          setState(() => selectedMonth = val!),
                                     ),
                                   ),
                                 ),
