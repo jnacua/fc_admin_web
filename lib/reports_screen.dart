@@ -99,7 +99,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   .trim(),
               description: json['description'] ?? '',
               location: json['location'] ?? 'N/A',
-              image: json['incidentPhoto'] ?? json['image'],
+              // ✅ FOR CLOUDINARY: We take the incidentPhoto URL directly
+              image: json['incidentPhoto'],
             );
           }),
         );
@@ -140,7 +141,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
         for (var json in panicData) {
           try {
-            // ✅ FIX: Using 'residentName' to match your MongoDB Compass screenshot
             String name = json['residentName'] ?? json['userName'] ?? "UNKNOWN";
             String rawStatus = (json['status'] ?? 'PENDING')
                 .toString()
@@ -165,10 +165,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
             debugPrint("⚠️ [DEBUG] Error parsing panic item: $e");
           }
         }
-      } else {
-        debugPrint(
-          "🔴 [DEBUG] PANIC API ERROR: Status ${responses[2].statusCode}",
-        );
       }
 
       setState(() {
@@ -176,8 +172,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
         allReports = tempReports;
         _isLoading = false;
       });
-
-      debugPrint("✅ [DEBUG] TOTAL REPORTS LOADED: ${allReports.length}");
     } catch (e) {
       debugPrint("❌ [DEBUG] GLOBAL FETCH ERROR: $e");
       if (mounted) setState(() => _isLoading = false);
@@ -241,7 +235,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Image.network(
-                    '${AppConfig.baseUrl}/${report.image}',
+                    // ✅ ONLY INCIDENT USES CLOUDINARY (Full URL from API)
+                    // If the API sends a full URL (http...), we use it directly.
+                    // Otherwise, we fallback to our BaseUrl.
+                    report.image!.startsWith('http')
+                        ? report.image!
+                        : '${AppConfig.baseUrl}/${report.image}',
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return const Center(child: CircularProgressIndicator());
+                    },
                     errorBuilder: (c, e, s) =>
                         const Text("No image proof available."),
                   ),
