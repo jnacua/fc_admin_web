@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'config.dart';
 import 'services/api_service.dart';
 
 class EditResidentDialog extends StatefulWidget {
@@ -11,23 +15,22 @@ class EditResidentDialog extends StatefulWidget {
 }
 
 class _EditResidentDialogState extends State<EditResidentDialog> {
-  // Define Controllers
   late TextEditingController nameController;
   late TextEditingController blockController;
   late TextEditingController lotController;
   late TextEditingController contactController;
   late TextEditingController emailController;
   String? selectedType;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    // Pre-fill the controllers with existing data
     nameController = TextEditingController(text: widget.resident['name'] ?? '');
 
-    // Splitting Block and Lot logic
+    // ✅ FIXED PARSING: Handles extra spaces or missing parts safely
     String blockLot = widget.resident['blockLot'] ?? '';
-    List<String> parts = blockLot.split(' ');
+    List<String> parts = blockLot.trim().split(RegExp(r'\s+'));
     blockController = TextEditingController(
       text: parts.isNotEmpty ? parts[0] : '',
     );
@@ -42,7 +45,7 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
       text: widget.resident['email'] ?? '',
     );
 
-    // Ensure the initial type matches the dropdown case
+    // ✅ UI CONSISTENCY: Ensure uppercase to match dropdown items
     selectedType = (widget.resident['type'] ?? 'OWNER')
         .toString()
         .toUpperCase();
@@ -59,35 +62,69 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
   }
 
   Future<void> _handleSave() async {
-    // We use .trim() to ensure no accidental spaces break the database validation
-    final updatedData = {
-      "name": nameController.text.trim(),
-      "blockLot": "${blockController.text.trim()} ${lotController.text.trim()}",
-      "mobileNumber": contactController.text.trim(),
-      "email": emailController.text.trim(),
-      "type": selectedType
-          ?.toUpperCase(), // Force uppercase to match Mongoose Enum
-    };
+    setState(() => _isSaving = true);
 
-    // Call your API Service
-    bool success = await ApiService.updateUser(
-      widget.resident['_id'],
-      updatedData,
-    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String? token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
 
-    if (success) {
-      if (mounted) {
-        Navigator.pop(
-          context,
-          true,
-        ); // Return true to trigger refresh in HomeownersScreen
+      // ✅ THE PAYLOAD: Combines Block/Lot into the single field expected by authRoute.js
+      final Map<String, dynamic> updatedData = {
+        "name": nameController.text.trim(),
+        "blockLot":
+            "${blockController.text.trim()} ${lotController.text.trim()}"
+                .trim(),
+        "mobileNumber": contactController.text.trim(),
+        "email": emailController.text.trim(),
+        "type": selectedType
+            ?.toUpperCase(), // Backend usually expects 'OWNER' or 'TENANT'
+        "role": (widget.resident['role'] ?? "resident")
+            .toString()
+            .toLowerCase(),
+      };
+
+      // ✅ API CALL: Matches backend router.patch('/update-resident/:id')
+      final response = await http.patch(
+        Uri.parse(
+          '${AppConfig.apiUrl}/auth/update-resident/${widget.resident['_id']}',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(updatedData),
+      );
+
+      if (response.statusCode == 200) {
+        if (mounted) {
+          // ✅ Returning 'true' allows the Homeowners Screen to call _fetchUsersFromDB()
+          Navigator.pop(context, true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Resident updated successfully!")),
+          );
+        }
+      } else {
+        final errorData = jsonDecode(response.body);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                "Error: ${errorData['message'] ?? 'Update failed'}",
+              ),
+            ),
+          );
+        }
       }
-    } else {
+    } catch (e) {
+      debugPrint("Update Error: $e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Failed to update resident info.")),
+          const SnackBar(content: Text("Network error. Please try again.")),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -110,7 +147,6 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 30),
-
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 child: Column(
@@ -123,7 +159,6 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                       hint: "ENTER NAME",
                     ),
                     const SizedBox(height: 16),
-
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -203,7 +238,6 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                       ],
                     ),
                     const SizedBox(height: 16),
-
                     _buildLabel("CONTACT NUMBER"),
                     const SizedBox(height: 8),
                     _buildInputBox(
@@ -211,7 +245,6 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                       hint: "ENTER CONTACT NUMBER",
                     ),
                     const SizedBox(height: 16),
-
                     _buildLabel("EMAIL"),
                     const SizedBox(height: 8),
                     _buildInputBox(
@@ -222,7 +255,6 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                 ),
               ),
               const SizedBox(height: 40),
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -250,7 +282,7 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                     width: 160,
                     height: 45,
                     child: ElevatedButton(
-                      onPressed: _handleSave,
+                      onPressed: _isSaving ? null : _handleSave,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF176F63),
                         foregroundColor: Colors.white,
@@ -259,10 +291,19 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
-                      child: const Text(
-                        "SAVE CHANGES",
-                        style: TextStyle(fontWeight: FontWeight.w900),
-                      ),
+                      child: _isSaving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text(
+                              "SAVE CHANGES",
+                              style: TextStyle(fontWeight: FontWeight.w900),
+                            ),
                     ),
                   ),
                 ],

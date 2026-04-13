@@ -509,11 +509,12 @@ class _AccountsListScreenState extends State<AccountsListScreen> {
             } else if (label == "VIEW") {
               _showUserDetailDialog(user); // Pass the user map
             } else if (label == "EDIT") {
-              showDialog(
+              final result = await showDialog(
                 context: context,
                 builder: (context) =>
-                    const EditProfileDialog(), // Opens your edit screen
+                    EditProfileDialog(resident: user), // Opens your edit screen
               );
+              if (result == true) _refreshData();
             }
           },
           style: ElevatedButton.styleFrom(
@@ -539,6 +540,25 @@ class _AccountsListScreenState extends State<AccountsListScreen> {
   }
 
   void _showUserDetailDialog(dynamic user) {
+    final String? proofPath = user['proofOfResidencyPath'];
+    String displayUrl = "";
+
+    // ✅ CLOUDINARY LOGIC: Check if path is a full URL or local path
+    if (proofPath != null && proofPath.isNotEmpty) {
+      if (proofPath.startsWith('http')) {
+        displayUrl = proofPath; // Full Cloudinary URL
+      } else {
+        // Old local path fallback
+        String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
+        String cleanPath = proofPath.startsWith('/')
+            ? proofPath.substring(1)
+            : proofPath;
+        displayUrl = '$baseUrl/$cleanPath';
+      }
+    }
+
+    debugPrint("📸 RESIDENCY PROOF URL: $displayUrl");
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -561,24 +581,44 @@ class _AccountsListScreenState extends State<AccountsListScreen> {
               const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child:
-                    user['proofOfResidencyPath'] != null &&
-                        user['proofOfResidencyPath'] != ""
+                child: displayUrl.isNotEmpty
                     ? Image.network(
-                        '${AppConfig.apiUrl}/${user['proofOfResidencyPath']}',
+                        displayUrl,
                         loadingBuilder: (context, child, loadingProgress) {
                           if (loadingProgress == null) return child;
                           return const Center(
-                            child: CircularProgressIndicator(),
+                            child: Padding(
+                              padding: EdgeInsets.all(20.0),
+                              child: CircularProgressIndicator(),
+                            ),
                           );
                         },
                         errorBuilder: (context, error, stackTrace) =>
                             const Center(
-                              child: Text("Unable to load proof image."),
+                              child: Padding(
+                                padding: EdgeInsets.all(20.0),
+                                child: Column(
+                                  children: [
+                                    Icon(
+                                      Icons.broken_image,
+                                      color: Colors.grey,
+                                      size: 40,
+                                    ),
+                                    Text(
+                                      "Unable to load proof image.",
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.grey,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                       )
                     : Container(
                         height: 100,
+                        width: double.infinity,
                         color: Colors.grey[200],
                         child: const Center(child: Text("No proof uploaded.")),
                       ),

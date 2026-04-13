@@ -27,6 +27,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
 
   // --- 1. FETCH BOOKINGS ---
   Future<void> _fetchBookings() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -42,6 +43,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
 
       if (response.statusCode == 200) {
         List<dynamic> data = json.decode(response.body);
+        if (!mounted) return;
         setState(() {
           if (widget.selectedFacility != null) {
             _bookings = data
@@ -63,12 +65,13 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // --- 2. UPDATE STATUS (APPROVE/REJECT) ---
+  // --- 2. UPDATE STATUS ---
   Future<void> _updateStatus(String bookingId, String newStatus) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token =
           prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+      final String standardizedStatus = newStatus.toUpperCase();
 
       final response = await http.patch(
         Uri.parse('${AppConfig.apiUrl}/facilities/review/$bookingId'),
@@ -76,13 +79,14 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
         },
-        body: jsonEncode({'status': newStatus}),
+        body: jsonEncode({'status': standardizedStatus}),
       );
 
       if (response.statusCode == 200) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Booking marked as $newStatus")));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Booking marked as $standardizedStatus")),
+        );
         _fetchBookings();
       }
     } catch (e) {
@@ -90,7 +94,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // --- 3. DELETE BOOKING (NEW) ---
+  // --- 3. DELETE BOOKING ---
   Future<void> _deleteBooking(String bookingId) async {
     bool confirm =
         await showDialog(
@@ -98,7 +102,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
           builder: (context) => AlertDialog(
             title: const Text("CONFIRM DELETE"),
             content: const Text(
-              "Are you sure you want to remove this booking permanently?",
+              "Are you sure you want to remove this booking?",
             ),
             actions: [
               TextButton(
@@ -123,18 +127,11 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
       final prefs = await SharedPreferences.getInstance();
       final token =
           prefs.getString('auth_token') ?? prefs.getString('jwt_token');
-
       final response = await http.delete(
-        Uri.parse(
-          '${AppConfig.apiUrl}/facilities/delete/$bookingId',
-        ), // Matches backend route
+        Uri.parse('${AppConfig.apiUrl}/facilities/bookings/$bookingId'),
         headers: {'Authorization': 'Bearer $token'},
       );
-
       if (response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Booking deleted successfully")),
-        );
         _fetchBookings();
       }
     } catch (e) {
@@ -142,8 +139,24 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // --- 4. SHOW PROOF DIALOG ---
-  void _showProofDialog(String? imagePath) {
+  // --- 4. SHOW PROOF DIALOG (CLOUDINARY READY) ---
+  void _showProofDialog(String? proofPath) {
+    String displayUrl = "";
+
+    if (proofPath != null && proofPath.isNotEmpty) {
+      if (proofPath.startsWith('http')) {
+        displayUrl = proofPath; // Full Cloudinary URL
+      } else {
+        String cleanPath = proofPath.startsWith('/')
+            ? proofPath.substring(1)
+            : proofPath;
+        String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
+        displayUrl = '$baseUrl/$cleanPath';
+      }
+    }
+
+    debugPrint("📸 FACILITY PROOF URL: $displayUrl");
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -154,12 +167,34 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
         content: SizedBox(
           width: 400,
           height: 500,
-          child: imagePath != null && imagePath.isNotEmpty
+          child: displayUrl.isNotEmpty
               ? Image.network(
-                  '${AppConfig.apiUrl}/$imagePath',
+                  displayUrl,
                   fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const Center(child: Text("COULD NOT LOAD IMAGE")),
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(child: CircularProgressIndicator());
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint("❌ Image Load Failed: $error");
+                    return const Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.broken_image,
+                            size: 50,
+                            color: Colors.grey,
+                          ),
+                          SizedBox(height: 10),
+                          Text(
+                            "COULD NOT LOAD IMAGE",
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 )
               : const Center(child: Text("NO PROOF UPLOADED")),
         ),
@@ -252,7 +287,28 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     );
   }
 
-  // ================= UI HELPERS =================
+  Widget _buildHeader() {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.event_available, size: 38),
+              SizedBox(width: 12),
+              Text(
+                "BOOKINGS LIST",
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const Icon(Icons.account_circle_outlined, size: 35),
+        ],
+      ),
+    );
+  }
 
   Widget _buildControlsRow(BuildContext context) {
     return Padding(
@@ -315,7 +371,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 2,
             child: Text(
               "NAME",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -323,7 +379,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 2,
             child: Text(
               "ADDRESS",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -331,7 +387,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 2,
             child: Text(
               "FACILITY",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -339,7 +395,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 3,
             child: Text(
               "DATE AND TIME",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -347,7 +403,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 2,
             child: Text(
               "STATUS",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -355,7 +411,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             flex: 4,
             child: Text(
               "ACTIONS",
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
           ),
@@ -423,7 +479,11 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.w900,
                 fontSize: 11,
-                color: status == "APPROVED" ? Colors.green : Colors.orange,
+                color: status == "APPROVED"
+                    ? Colors.green
+                    : (status == "REJECTED" || status == "CANCELLED"
+                          ? Colors.red
+                          : Colors.orange),
               ),
             ),
           ),
@@ -456,7 +516,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                     color: Colors.orange,
                   ),
                 ],
-                // ✅ DELETE BUTTON
                 IconButton(
                   icon: const Icon(
                     Icons.delete_forever,
@@ -498,29 +557,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: const [
-              Icon(Icons.event_available, size: 38),
-              SizedBox(width: 12),
-              Text(
-                "BOOKINGS LIST",
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
-              ),
-            ],
-          ),
-          const Icon(Icons.account_circle_outlined, size: 35),
-        ],
       ),
     );
   }

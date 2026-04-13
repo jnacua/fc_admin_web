@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'sidebar.dart'; 
+import 'sidebar.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -9,48 +9,146 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // State for Toggles
-  bool enableNotifications = true;
-  bool paymentAlert = false;
-  bool vehicleAlert = false;
-  bool reportAlert = false;
-  bool systemMaintenance = false;
+  final TextEditingController _adminNameController = TextEditingController(
+    text: "Admin User",
+  );
+  final TextEditingController _adminEmailController = TextEditingController(
+    text: "admin@fcapp.com",
+  );
+  final TextEditingController _visionController = TextEditingController(
+    text:
+        "Empowering our community through seamless digital accessibility and reliable service management.",
+  );
+
+  @override
+  void dispose() {
+    _adminNameController.dispose();
+    _adminEmailController.dispose();
+    _visionController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFE0E0E0),
+      backgroundColor: Colors.white, // Pure white background for website feel
       body: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. SIDEBAR
           const SideNav(activeRoute: '/settings'),
-
-          // 2. MAIN CONTENT
           Expanded(
             child: Column(
               children: [
-                _buildHeader(), 
-                
+                _buildHeader(),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    // FIXED: Changed alignment to stretch so panels fill full height
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: SingleChildScrollView(
+                    child: Column(
                       children: [
-                        // --- LEFT PANEL: SYSTEM SETTINGS ---
-                        Expanded(
-                          flex: 5,
-                          child: _buildSystemSettingsPanel(),
-                        ),
-                        
-                        const SizedBox(width: 20),
+                        // --- HERO SECTION ---
+                        _buildHeroSection(),
 
-                        // --- RIGHT PANEL: PROFILE SETTINGS ---
-                        Expanded(
-                          flex: 4,
-                          child: _buildProfileSettingsPanel(),
+                        // --- CONTENT SECTION ---
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 60,
+                            horizontal: 20,
+                          ),
+                          constraints: const BoxConstraints(maxWidth: 900),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // 1. SYSTEM IDENTITY (REPLACING RATES)
+                              _buildWebSectionHeader("SYSTEM MISSION & VISION"),
+                              const SizedBox(height: 20),
+                              _buildWebTextArea(
+                                "Mission Statement",
+                                _visionController,
+                              ),
+
+                              const SizedBox(height: 50),
+                              const Divider(),
+                              const SizedBox(height: 50),
+
+                              // 2. ADMINISTRATIVE CONTACTS
+                              _buildWebSectionHeader(
+                                "CONTACT & SUPPORT IDENTITY",
+                              ),
+                              const SizedBox(height: 20),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: _buildWebInputField(
+                                      "Primary Contact Person",
+                                      _adminNameController,
+                                      Icons.person_outline,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 30),
+                                  Expanded(
+                                    child: _buildWebInputField(
+                                      "Support Email",
+                                      _adminEmailController,
+                                      Icons.mail_outline,
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 80),
+
+                              // 3. FOOTER STYLE SAVE ACTION
+                              Center(
+                                child: Column(
+                                  children: [
+                                    ElevatedButton(
+                                      onPressed: () {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              "Website Preferences Saved",
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(
+                                          0xFF176F63,
+                                        ),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 60,
+                                          vertical: 22,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
+                                        ),
+                                        elevation: 0,
+                                      ),
+                                      child: const Text(
+                                        "PUBLISH CHANGES",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 2,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    const Text(
+                                      "Last updated: April 2026",
+                                      style: TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -64,296 +162,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // ================= PANEL BUILDERS =================
-
-  Widget _buildSystemSettingsPanel() {
+  Widget _buildHeroSection() {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF176F63), width: 4), // Teal Border
-      ),
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 80),
+      color: const Color(0xFF176F63),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            "SYSTEM SETTINGS",
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 24),
-
-          // FIXED: Wrapped content in Expanded + SingleChildScrollView to prevent overflow
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  // TOP ROW: AMOUNTS
-                  Row(
-                    children: [
-                      Expanded(child: _buildAmountCard("SET AMOUNT / m³", "₱ 46.45")),
-                      const SizedBox(width: 16),
-                      Expanded(child: _buildAmountCard("SET MONTHLY DUES AMOUNT", "₱ 200.00")),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-
-                  // TOGGLES LIST
-                  _buildToggleRow(
-                    "ENABLE NOTIFICATION", 
-                    "TURN SYSTEM NOTIFICATION\nON / OFF", 
-                    enableNotifications, 
-                    (val) => setState(() => enableNotifications = val)
-                  ),
-                  const SizedBox(height: 12),
-                  _buildToggleRow(
-                    "MD PAYMENT ALERT", 
-                    "NOTIFY WHEN RESIDENT PAYS\nOR MISSES A MONTHLY DUE", 
-                    paymentAlert, 
-                    (val) => setState(() => paymentAlert = val)
-                  ),
-                  const SizedBox(height: 12),
-                  _buildToggleRow(
-                    "VEHICLE REGISTRATION ALERT", 
-                    "NOTIFY WHEN A NEW VEHICLE\nREGISTRATION IS SUBMITTED", 
-                    vehicleAlert, 
-                    (val) => setState(() => vehicleAlert = val)
-                  ),
-                  const SizedBox(height: 12),
-                  _buildToggleRow(
-                    "NEW REPORTS ALERT", 
-                    "NOTIFY WHEN NEW REPORT IS\nSUBMITTED", 
-                    reportAlert, 
-                    (val) => setState(() => reportAlert = val)
-                  ),
-                  const SizedBox(height: 12),
-                  _buildToggleRow(
-                    "SYSTEM MAINTENANCE", 
-                    "TEMPORARY DISABLES SYSTEM ACCESS\nFOR ALL USERS", 
-                    systemMaintenance, 
-                    (val) => setState(() => systemMaintenance = val)
-                  ),
-                  // Add extra padding at bottom for scrolling
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProfileSettingsPanel() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF176F63), width: 4), // Teal Border
-      ),
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            "PROFILE SETTINGS",
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 24),
-
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.grey[300],
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.black54),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    // PROFILE IMAGE
-                    Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.black, width: 2),
-                        color: Colors.white,
-                      ),
-                      child: const Icon(Icons.person_outline, size: 60, color: Colors.black),
-                    ),
-                    const SizedBox(height: 8),
-                    ElevatedButton(
-                      onPressed: () {},
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF176F63),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                      ),
-                      child: const Text("UPLOAD IMAGE", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // FORM FIELDS
-                    _buildLabelInput("NAME:", ""),
-                    const SizedBox(height: 12),
-                    _buildLabelInput("EMAIL:", ""),
-                    const SizedBox(height: 12),
-                    _buildLabelInput("CONTACT #:", ""),
-                    const SizedBox(height: 32),
-
-                    // CHANGE PASSWORD SECTION
-                    const Text("CHANGE PASSWORD", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                    const SizedBox(height: 12),
-                    _buildPasswordInput("ENTER NEW PASSWORD"),
-                    const SizedBox(height: 12),
-                    _buildPasswordInput("CONFIRM PASSWORD"),
-                    const SizedBox(height: 16),
-                    
-                    ElevatedButton(
-                      onPressed: () {},
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF176F63),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                      ),
-                      child: const Text("CHANGE PASSWORD", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ================= HELPER WIDGETS =================
-
-  Widget _buildHeader() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: const [
-              Icon(Icons.settings_outlined, size: 40, color: Colors.black), 
-              SizedBox(width: 12),
-              Text("SETTINGS", style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-            ],
-          ),
-          Row(
-            children: [
-              const Icon(Icons.notifications_none, size: 30),
-              const SizedBox(width: 20),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: Row(
-                  children: const [
-                    Icon(Icons.account_circle_outlined, size: 28),
-                    SizedBox(width: 8),
-                    Text("ADMIN", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAmountCard(String title, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.grey[300],
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Colors.black54),
-      ),
-      child: Column(
-        children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            decoration: BoxDecoration(
+            "PREFERENCES",
+            style: TextStyle(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.black),
+              fontSize: 42,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 8,
             ),
-            child: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ),
+          const SizedBox(height: 10),
+          Container(height: 4, width: 60, color: Colors.white),
+          const SizedBox(height: 20),
+          Text(
+            "Configure the core identity of the FCAPP Digital Ecosystem.",
+            style: TextStyle(
+              color: Colors.white.withOpacity(0.8),
+              fontSize: 16,
+              letterSpacing: 1.2,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildToggleRow(String title, String subtitle, bool value, Function(bool) onChanged) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.grey[300],
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Colors.black54),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 10, color: Colors.black87)),
-              ],
-            ),
-          ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeColor: Colors.white,
-            activeTrackColor: Colors.black,
-            inactiveThumbColor: Colors.white,
-            inactiveTrackColor: Colors.grey,
-          ),
-        ],
+  Widget _buildWebSectionHeader(String title) {
+    return Text(
+      title,
+      style: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w800,
+        color: Colors.black,
+        letterSpacing: 2,
       ),
     );
   }
 
-  Widget _buildLabelInput(String label, String value) {
-    return Row(
+  Widget _buildWebInputField(
+    String label,
+    TextEditingController controller,
+    IconData icon,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 80, child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12), textAlign: TextAlign.right)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Container(
-            height: 35,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.black54),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: controller,
+          decoration: InputDecoration(
+            prefixIcon: Icon(icon, size: 20, color: Colors.black54),
+            enabledBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: Colors.black12),
             ),
-            child: const TextField(
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-              ),
+            focusedBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: Color(0xFF176F63), width: 2),
             ),
           ),
         ),
@@ -361,23 +239,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildPasswordInput(String hint) {
+  Widget _buildWebTextArea(String label, TextEditingController controller) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: "Enter mission statement...",
+            fillColor: const Color(0xFFFBFBFB),
+            filled: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(4),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeader() {
     return Container(
-      height: 35,
+      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Colors.black54),
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
       ),
-      child: TextField(
-        textAlign: TextAlign.center,
-        obscureText: true,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 14),
-        ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const Text(
+            "ADMIN PORTAL",
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.5,
+              fontSize: 12,
+            ),
+          ),
+          Row(
+            children: const [
+              Text(
+                "Home",
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(width: 30),
+              Text(
+                "Support",
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(width: 30),
+              Icon(Icons.logout, size: 18),
+            ],
+          ),
+        ],
       ),
     );
   }

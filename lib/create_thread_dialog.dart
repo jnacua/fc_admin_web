@@ -17,6 +17,10 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _contentController = TextEditingController();
 
+  // --- DROPDOWN STATE ---
+  String? selectedTopic; // No default, forces user to pick
+  String selectedAudience = "ALL RESIDENTS"; // Default value
+
   File? _selectedFile;
   Uint8List? _webFileBytes;
   String? _fileName;
@@ -41,11 +45,15 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
     }
   }
 
-  /// --- SUBMIT THREAD TO BACKEND ---
+  /// --- SUBMIT THREAD TO BACKEND (CLOUDINARY COMPATIBLE) ---
   Future<void> _submitThread() async {
-    if (_titleController.text.isEmpty || _contentController.text.isEmpty) {
+    if (_titleController.text.isEmpty ||
+        _contentController.text.isEmpty ||
+        selectedTopic == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please fill in Title and Message")),
+        const SnackBar(
+          content: Text("Please fill in Title, Message, and select a Topic"),
+        ),
       );
       return;
     }
@@ -54,10 +62,8 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      // Retrieves the token saved during LoginScreen._handleLogin
-      final token = prefs.getString('jwt_token');
-
-      debugPrint("Retrieving Token for POST: $token");
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
 
       if (token == null || token.isEmpty) {
         throw Exception("Authentication token not found. Please log in again.");
@@ -68,41 +74,50 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
         Uri.parse('${AppConfig.apiUrl}/forum/create'),
       );
 
-      // Add Headers
       request.headers.addAll({
         'Authorization': 'Bearer $token',
         'Accept': 'application/json',
       });
 
-      // Add Text Fields
+      // --- ADD TEXT FIELDS ---
       request.fields['title'] = _titleController.text;
       request.fields['content'] = _contentController.text;
+      request.fields['topic'] = selectedTopic!;
+      request.fields['audience'] = selectedAudience;
       request.fields['postType'] = 'THREAD';
 
-      // Attach File based on platform
+      // --- ATTACH FILE (Using 'image' key to match Cloudinary Backend) ---
       if (kIsWeb && _webFileBytes != null) {
         request.files.add(
           http.MultipartFile.fromBytes(
-            'image',
+            'image', // ✅ Matches your backend Multer key
             _webFileBytes!,
             filename: _fileName,
           ),
         );
       } else if (_selectedFile != null) {
         request.files.add(
-          await http.MultipartFile.fromPath('image', _selectedFile!.path),
+          await http.MultipartFile.fromPath(
+            'image', // ✅ Matches your backend Multer key
+            _selectedFile!.path,
+            filename: _fileName,
+          ),
         );
       }
 
-      var streamedResponse = await request.send();
+      var streamedResponse = await request.send().timeout(
+        const Duration(seconds: 60),
+      );
       var response = await http.Response.fromStream(streamedResponse);
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
         if (mounted) {
-          // 'true' signals the Community/Dashboard screen to refresh the list
           Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Thread Published Successfully!")),
+            const SnackBar(
+              content: Text("Thread Published Successfully!"),
+              backgroundColor: Color(0xFF176F63),
+            ),
           );
         }
       } else {
@@ -154,24 +169,26 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
               const SizedBox(height: 16),
               Row(
                 children: [
+                  // --- TOPIC DROPDOWN ---
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildLabel("TOPIC:"),
                         const SizedBox(height: 8),
-                        _buildDropdown("SELECT TOPIC"),
+                        _buildTopicDropdown(),
                       ],
                     ),
                   ),
                   const SizedBox(width: 20),
+                  // --- AUDIENCE DROPDOWN ---
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildLabel("AUDIENCE:"),
                         const SizedBox(height: 8),
-                        _buildDropdown("ALL RESIDENTS"),
+                        _buildAudienceDropdown(),
                       ],
                     ),
                   ),
@@ -291,7 +308,7 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
     );
   }
 
-  Widget _buildDropdown(String hint) {
+  Widget _buildTopicDropdown() {
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -299,23 +316,69 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
         color: Colors.grey[300],
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            hint,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: selectedTopic,
+          hint: const Text(
+            "SELECT TOPIC",
+            style: TextStyle(
               fontSize: 11,
+              fontWeight: FontWeight.bold,
               color: Colors.black54,
             ),
           ),
-          const Icon(
-            Icons.keyboard_arrow_down,
-            size: 20,
-            color: Colors.black54,
-          ),
-        ],
+          isExpanded: true,
+          icon: const Icon(Icons.keyboard_arrow_down, color: Colors.black54),
+          items: ["SPORTS", "GENERAL", "MAINTENANCE", "SECURITY", "EVENT"]
+              .map(
+                (topic) => DropdownMenuItem(
+                  value: topic,
+                  child: Text(
+                    topic,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (val) => setState(() => selectedTopic = val),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudienceDropdown() {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: Colors.grey[300],
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: selectedAudience,
+          isExpanded: true,
+          icon: const Icon(Icons.keyboard_arrow_down, color: Colors.black54),
+          items:
+              ["ALL RESIDENTS", "OWNERS ONLY", "TENANTS ONLY", "OFFICERS ONLY"]
+                  .map(
+                    (audience) => DropdownMenuItem(
+                      value: audience,
+                      child: Text(
+                        audience,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+          onChanged: (val) => setState(() => selectedAudience = val!),
+        ),
       ),
     );
   }

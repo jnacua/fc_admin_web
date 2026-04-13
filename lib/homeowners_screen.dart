@@ -103,7 +103,6 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
                                         .toString()
                                         .toUpperCase();
 
-                                    // Use trim and uppercase to ensure matching works
                                     final type = (user['type'] ?? 'OWNER')
                                         .toString()
                                         .trim()
@@ -605,38 +604,97 @@ class _HomeownersScreenState extends State<HomeownersScreen> {
   }
 
   void _showViewDialog(BuildContext context, dynamic res) {
+    final String? proofPath = res['proofOfResidencyPath'];
+    String displayUrl = "";
+
+    if (proofPath != null && proofPath.isNotEmpty) {
+      if (proofPath.startsWith('http')) {
+        displayUrl = proofPath;
+      } else {
+        String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
+        String cleanPath = proofPath.startsWith('/')
+            ? proofPath.substring(1)
+            : proofPath;
+        displayUrl = '$baseUrl/$cleanPath';
+      }
+    }
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
         title: Text("Resident: ${res['name'] ?? 'N/A'}"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Address: ${res['blockLot'] ?? 'N/A'}"),
-            Text("Email: ${res['email'] ?? 'N/A'}"),
-            Text("Contact: ${res['mobileNumber'] ?? 'N/A'}"),
-            const SizedBox(height: 10),
-            const Text(
-              "Proof of Residency:",
-              style: TextStyle(fontWeight: FontWeight.bold),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize:
+                  MainAxisSize.min, // Essential for button hit testing
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Address: ${res['blockLot'] ?? 'N/A'}"),
+                Text("Email: ${res['email'] ?? 'N/A'}"),
+                Text("Contact: ${res['mobileNumber'] ?? 'N/A'}"),
+                const SizedBox(height: 15),
+                const Text(
+                  "Proof of Residency:",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  height: 200,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[200],
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: displayUrl.isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(
+                            displayUrl,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.broken_image,
+                                        size: 40,
+                                        color: Colors.grey,
+                                      ),
+                                      Text(
+                                        "Image not found",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.grey,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          ),
+                        )
+                      : const Center(child: Text("No proof uploaded.")),
+                ),
+              ],
             ),
-            const SizedBox(height: 5),
-            res['proofOfResidencyPath'] != null &&
-                    res['proofOfResidencyPath'] != ""
-                ? Image.network(
-                    '${AppConfig.apiUrl}/${res['proofOfResidencyPath']}',
-                    height: 150,
-                    errorBuilder: (c, e, s) =>
-                        const Icon(Icons.broken_image, size: 50),
-                  )
-                : const Text("No proof uploaded."),
-          ],
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE"),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text(
+              "CLOSE",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),

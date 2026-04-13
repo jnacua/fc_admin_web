@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'verify_otp_screen.dart'; // Make sure this file exists
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'verify_otp_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -10,6 +12,58 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final TextEditingController _emailController = TextEditingController();
+  bool _isLoading = false;
+
+  // ✅ FUNCTION TO CALL BACKEND
+  Future<void> _sendOtp() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Please enter your email")));
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      // Replace with your Render URL
+      final url = Uri.parse(
+        'https://fcapp-backend.onrender.com/api/auth/forgot-password',
+      );
+
+      final response = await http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"email": email}),
+      );
+
+      if (response.statusCode == 200) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text("OTP sent successfully!")));
+        // Navigate to Verify OTP screen
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => VerifyOtpScreen(email: email),
+          ),
+        );
+      } else {
+        final errorData = jsonDecode(response.body);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorData['message'] ?? "Error sending OTP")),
+        );
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Connection failed: $e")));
+    } finally {
+      setState(() => _isLoading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -29,7 +83,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             child: Stack(
               alignment: Alignment.topCenter,
               children: [
-                // 1. Main Card Container
                 Container(
                   margin: const EdgeInsets.only(top: 50),
                   padding: const EdgeInsets.fromLTRB(24, 120, 24, 30),
@@ -56,10 +109,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         ),
                       ),
                       const SizedBox(height: 30),
-
-                      // Email Field
                       TextField(
                         controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: Colors.grey[200],
@@ -72,54 +124,37 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                             borderRadius: BorderRadius.circular(12),
                             borderSide: BorderSide.none,
                           ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 16,
-                          ),
                         ),
                       ),
                       const SizedBox(height: 24),
-
-                      // Send OTP Button
                       SizedBox(
                         width: double.infinity,
                         height: 50,
                         child: ElevatedButton(
-                          onPressed: () {
-                            // Check if text is empty just in case
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => VerifyOtpScreen(
-                                  email: _emailController.text.isEmpty
-                                      ? "test@email.com"
-                                      : _emailController.text,
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: _isLoading ? null : _sendOtp,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF176F63),
                             foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            elevation: 2,
                           ),
-                          child: const Text(
-                            'SEND OTP',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          child: _isLoading
+                              ? const CircularProgressIndicator(
+                                  color: Colors.white,
+                                )
+                              : const Text(
+                                  'SEND OTP',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                         ),
                       ),
                       const SizedBox(height: 16),
-
                       TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                        },
+                        onPressed: () => Navigator.pop(context),
                         child: const Text(
                           'BACK TO LOG IN',
                           style: TextStyle(color: Colors.grey),
@@ -128,8 +163,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     ],
                   ),
                 ),
-
-                // 2. Logo Placement (FIXED WITH IGNOREPOINTER)
                 IgnorePointer(
                   child: Container(
                     decoration: BoxDecoration(

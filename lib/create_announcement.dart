@@ -14,12 +14,10 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _contentController = TextEditingController();
 
-  // State variables
   String _selectedType = 'GENERAL';
   bool _isPublishing = false;
   PlatformFile? _pickedFile;
 
-  // List of announcement types
   final List<String> _types = ['GENERAL', 'EMERGENCY', 'EVENT', 'BILLINGS'];
 
   @override
@@ -29,22 +27,20 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
     super.dispose();
   }
 
-  // Opens file explorer and captures file data
   Future<void> _handleAttachFile() async {
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.image,
         allowMultiple: false,
-        withData: true, // Crucial for bytes access
+        withData: true, // ✅ MUST BE TRUE for Web/Mobile bytes access
       );
 
       if (result != null && result.files.isNotEmpty) {
-        // Check file size (Render Free Tier/Multer standard limit is often 5MB)
         if (result.files.first.size > 5 * 1024 * 1024) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text("File is too large! Please keep it under 5MB."),
+                content: Text("File too large! Keep it under 5MB."),
               ),
             );
           }
@@ -60,7 +56,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
     }
   }
 
-  // Sends the announcement data to the ApiService
   Future<void> _handlePublish() async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
@@ -75,8 +70,7 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
     setState(() => _isPublishing = true);
 
     try {
-      // We pass the data to ApiService.
-      // NOTE: ApiService should have a .timeout() internally to handle Render wake-up
+      // ✅ Passing the PlatformFile to the ApiService
       bool success = await ApiService.createAnnouncement(
         title: title,
         content: content,
@@ -88,7 +82,7 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
         setState(() => _isPublishing = false);
 
         if (success) {
-          Navigator.pop(context, true); // Returns true to refresh the main list
+          Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text("Announcement published successfully!"),
@@ -98,11 +92,8 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text(
-                "Publish failed. The server might be waking up—please try once more in 30 seconds.",
-              ),
+              content: Text("Publish failed. Check server logs."),
               backgroundColor: Colors.redAccent,
-              duration: Duration(seconds: 5),
             ),
           );
         }
@@ -111,11 +102,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
       if (mounted) {
         setState(() => _isPublishing = false);
         debugPrint("❌ Create Announcement Error: $e");
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Network error. Check if your backend is online."),
-          ),
-        );
       }
     }
   }
@@ -170,7 +156,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                   style: const TextStyle(color: Colors.black),
                   decoration: InputDecoration(
                     hintText: "ENTER ANNOUNCEMENT TITLE",
-                    hintStyle: const TextStyle(color: Colors.grey),
                     filled: true,
                     fillColor: Colors.grey[100],
                     border: OutlineInputBorder(
@@ -194,7 +179,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                   style: const TextStyle(color: Colors.black),
                   decoration: InputDecoration(
                     hintText: "ENTER ANNOUNCEMENT CONTENT",
-                    hintStyle: const TextStyle(color: Colors.grey),
                     filled: true,
                     fillColor: Colors.grey[100],
                     border: OutlineInputBorder(
@@ -205,7 +189,7 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                 ),
                 const SizedBox(height: 15),
 
-                // IMAGE PREVIEW SECTION
+                // ✅ IMAGE PREVIEW
                 if (_pickedFile != null && _pickedFile!.bytes != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 15),
@@ -244,11 +228,8 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                             isExpanded: true,
                             dropdownColor: Colors.white,
                             style: const TextStyle(color: Colors.black),
-                            onChanged: (newValue) {
-                              if (newValue != null) {
-                                setState(() => _selectedType = newValue);
-                              }
-                            },
+                            onChanged: (newValue) =>
+                                setState(() => _selectedType = newValue!),
                             items: _types
                                 .map(
                                   (val) => DropdownMenuItem(
@@ -300,17 +281,13 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 30),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text(
-                        "CANCEL",
-                        style: TextStyle(color: Colors.grey),
-                      ),
+                      child: const Text("CANCEL"),
                     ),
                     const SizedBox(width: 15),
                     ElevatedButton(
@@ -320,9 +297,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                         padding: const EdgeInsets.symmetric(
                           horizontal: 30,
                           vertical: 15,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       child: _isPublishing

@@ -4,7 +4,7 @@ import 'payments_screen.dart';
 import 'waterbill_screen.dart';
 import 'generate_md.dart';
 import 'services/api_service.dart';
-import 'monthly_dues_receipt.dart'; // ✅ Added import for the receipt
+import 'monthly_dues_receipt.dart';
 
 class MonthlyDuesScreen extends StatefulWidget {
   const MonthlyDuesScreen({super.key});
@@ -195,7 +195,7 @@ class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
                                             bill['transactionNo']?.toString() ??
                                                 "N/A",
                                             isPaid,
-                                            bill, // ✅ Pass the whole bill object for the View button
+                                            bill,
                                           ),
                                         );
                                       },
@@ -320,11 +320,8 @@ class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
   );
 
   Widget _buildSummaryBox() {
-    double total = filteredBills.fold(
-      0,
-      (sum, item) => sum + (item['amount'] ?? 0),
-    );
-    double paid = filteredBills
+    double total = allBills.fold(0, (sum, item) => sum + (item['amount'] ?? 0));
+    double paid = allBills
         .where((b) => b['status'].toString().toUpperCase() == "PAID")
         .fold(0, (sum, item) => sum + (item['amount'] ?? 0));
     return Container(
@@ -499,7 +496,7 @@ class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
     String month,
     String method,
     bool isPaid,
-    dynamic billData, // ✅ Added data object
+    dynamic billData,
   ) => Container(
     padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
     decoration: BoxDecoration(
@@ -573,11 +570,59 @@ class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
           flex: 2,
           child: Column(
             children: [
-              _buildActionBtn("VIEW", billData), // ✅ Pass data to button
+              _buildActionBtn("VIEW", () {
+                showDialog(
+                  context: context,
+                  builder: (context) =>
+                      MonthlyDuesReceiptDialog(billData: billData),
+                );
+              }),
               const SizedBox(height: 2),
-              isPaid
-                  ? _buildActionBtn("ARCHIVE", null)
-                  : _buildActionBtn("REMIND", null),
+              // ✅ Archive Button logic with confirmation popup
+              if (isPaid)
+                _buildActionBtn("ARCHIVE", () {
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text("Archive Record"),
+                      content: const Text(
+                        "Are you sure you want to remove this record from the active list?",
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text(
+                            "CANCEL",
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            Navigator.pop(ctx);
+                            bool success = await ApiService.archiveBill(
+                              billData['_id'],
+                            );
+                            if (success) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    "Record archived successfully!",
+                                  ),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                              _loadData(); // Refresh list
+                            }
+                          },
+                          child: const Text(
+                            "ARCHIVE",
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
             ],
           ),
         ),
@@ -585,15 +630,8 @@ class _MonthlyDuesScreenState extends State<MonthlyDuesScreen> {
     ),
   );
 
-  Widget _buildActionBtn(String label, dynamic billData) => GestureDetector(
-    onTap: () {
-      if (label == "VIEW" && billData != null) {
-        showDialog(
-          context: context,
-          builder: (context) => MonthlyDuesReceiptDialog(billData: billData),
-        );
-      }
-    },
+  Widget _buildActionBtn(String label, VoidCallback onTap) => GestureDetector(
+    onTap: onTap,
     child: Container(
       width: 65,
       padding: const EdgeInsets.symmetric(vertical: 2),

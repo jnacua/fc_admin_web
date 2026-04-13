@@ -6,6 +6,10 @@ import 'services/api_service.dart';
 import 'generate_waterbill.dart';
 import 'generate_md.dart';
 
+// ✅ Imports for the receipt dialogs
+import 'waterbill_receipt.dart';
+import 'monthly_dues_receipt.dart';
+
 class PaymentsScreen extends StatefulWidget {
   const PaymentsScreen({super.key});
 
@@ -18,6 +22,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   bool isLoading = true;
   String currentStatusFilter = "ALL";
   String currentMonthFilter = "ALL MONTHS";
+  String searchQuery = ""; // ✅ State for search query
+
   final List<String> months = [
     "ALL MONTHS",
     "January",
@@ -91,6 +97,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   @override
   Widget build(BuildContext context) {
     final stats = _calculateStats();
+
+    // ✅ Filter logic combining Status, Month, and Search Query
     final filteredList = allPayments.where((p) {
       bool matchesStatus =
           (currentStatusFilter == "ALL") ||
@@ -99,7 +107,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           (currentMonthFilter == "ALL MONTHS") ||
           (p['month'].toString().toUpperCase() ==
               currentMonthFilter.toUpperCase());
-      return matchesStatus && matchesMonth;
+      bool matchesSearch = (p['userName'] ?? "")
+          .toString()
+          .toLowerCase()
+          .contains(searchQuery.toLowerCase());
+
+      return matchesStatus && matchesMonth && matchesSearch;
     }).toList();
 
     return Scaffold(
@@ -197,6 +210,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                             bottom: 8.0,
                                           ),
                                           child: _buildRow(
+                                            p, // ✅ Pass the raw data object
                                             (p['userName'] ?? "UNKNOWN")
                                                 .toString()
                                                 .toUpperCase(),
@@ -304,9 +318,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           border: Border.all(color: Colors.black54),
           borderRadius: BorderRadius.circular(4),
         ),
-        child: const TextField(
-          decoration: InputDecoration(
-            hintText: "SEARCH",
+        child: TextField(
+          onChanged: (val) {
+            setState(() {
+              searchQuery = val;
+            });
+          },
+          decoration: const InputDecoration(
+            hintText: "SEARCH HOUSEHOLD",
             hintStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
             prefixIcon: Icon(Icons.search, size: 18),
             border: InputBorder.none,
@@ -519,6 +538,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   }
 
   Widget _buildRow(
+    dynamic rawData, // ✅ Full object for View/Archive
     String name,
     String type,
     String bill,
@@ -601,9 +621,74 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             flex: 2,
             child: Column(
               children: [
-                _buildActionBtn("VIEW"),
+                // ✅ VIEW Button
+                _buildActionBtn("VIEW", () {
+                  if (type == "MW") {
+                    showDialog(
+                      context: context,
+                      builder: (context) =>
+                          WaterBillReceiptDialog(billData: rawData),
+                    );
+                  } else {
+                    showDialog(
+                      context: context,
+                      builder: (context) =>
+                          MonthlyDuesReceiptDialog(billData: rawData),
+                    );
+                  }
+                }),
                 const SizedBox(height: 2),
-                isPaid ? _buildActionBtn("ARCHIVE") : _buildActionBtn("REMIND"),
+                // ✅ Functional ARCHIVE Button with Confirmation
+                if (isPaid)
+                  _buildActionBtn("ARCHIVE", () {
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text(
+                          "Archive Record",
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        content: const Text(
+                          "Are you sure you want to remove this record from the active list?",
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text(
+                              "CANCEL",
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              bool success = await ApiService.archiveBill(
+                                rawData['_id'],
+                              );
+                              if (success) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Record archived successfully!",
+                                    ),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                                _fetchPayments(); // ✅ Refresh the list
+                              }
+                            },
+                            child: const Text(
+                              "ARCHIVE",
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
               ],
             ),
           ),
@@ -612,21 +697,24 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     );
   }
 
-  Widget _buildActionBtn(String label) {
-    return Container(
-      width: 65,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        color: const Color(0xFF176F63),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 8,
-          fontWeight: FontWeight.bold,
+  Widget _buildActionBtn(String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 65,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFF176F63),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 8,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
     );

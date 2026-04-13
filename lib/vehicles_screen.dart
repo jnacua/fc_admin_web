@@ -24,14 +24,17 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
   }
 
   // --- HELPER: CLEAN IMAGE URL ---
-  // This removes the '/api' suffix from your baseUrl to access the /uploads folder correctly
+  // ✅ FIXED: Now checks if rawPath is already a Cloudinary/External URL
   String getCleanImageUrl(String? rawPath) {
     if (rawPath == null || rawPath.isEmpty) return "";
 
-    // Get the base server URL without the /api part
-    String base = AppConfig.apiUrl.replaceAll('/api', '');
+    // If it's already a full URL (like Cloudinary), return it exactly as is
+    if (rawPath.startsWith('http')) {
+      return rawPath;
+    }
 
-    // Standardize slashes for web/mobile compatibility
+    // Otherwise, treat it as a local path and attach the server base
+    String base = AppConfig.apiUrl.replaceAll('/api', '');
     String cleanPath = rawPath.replaceAll('\\', '/');
     if (cleanPath.startsWith('/')) {
       cleanPath = cleanPath.substring(1);
@@ -373,8 +376,6 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       ),
     );
   }
-
-  // --- REUSABLE UI HELPERS ---
 
   Color _getStatusColor(String status) {
     if (status == "Approved") return Colors.green[700]!;

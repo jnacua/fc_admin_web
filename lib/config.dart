@@ -1,12 +1,12 @@
 class AppConfig {
-  // Your LIVE Render URL
-  static const String apiUrl = "https://fcapp-backend.onrender.com/api";
+  // ✅ The Base URL (Required for Sockets)
+  static const String baseUrl = "https://fcapp-backend.onrender.com";
+
+  // ✅ The API URL (Required for standard HTTP requests)
+  static const String apiUrl = "$baseUrl/api";
 
   static String getCleanImageUrl(String? rawPath) {
     if (rawPath == null || rawPath.isEmpty) return "";
-
-    // Strips '/api' to get the root server URL for images
-    String base = apiUrl.replaceAll('/api', '');
 
     if (rawPath.startsWith('http')) return rawPath;
 
@@ -15,6 +15,7 @@ class AppConfig {
       cleanPath = cleanPath.substring(1);
     }
 
-    return "$base/$cleanPath";
+    // Uses the base URL for images
+    return "$baseUrl/$cleanPath";
   }
 }

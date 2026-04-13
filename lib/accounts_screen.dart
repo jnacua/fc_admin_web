@@ -14,7 +14,7 @@ class AccountsScreen extends StatefulWidget {
 class _AccountsScreenState extends State<AccountsScreen> {
   String activeSubTab = "PENDING";
   List<dynamic> allUsers = [];
-  List<dynamic> filteredBySearch = []; // Added for search logic
+  List<dynamic> filteredBySearch = [];
   bool isLoading = true;
   final TextEditingController _searchController = TextEditingController();
 
@@ -73,6 +73,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
       final response = await ApiService.updateUserStatus(userId, newStatus);
       if (response != null) {
+        // ✅ RE-FETCH after status change
         _fetchUsersFromDB();
       }
     } catch (e) {
@@ -139,7 +140,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   // --- 4. DYNAMIC LIST FILTERING ---
   List<Widget> _buildDynamicList() {
-    // Filter by Tab (Pending/Rejected) AND apply the Search results
     final filteredUsers = filteredBySearch.where((user) {
       String statusFromDB = (user['status'] ?? 'pending')
           .toString()
@@ -176,7 +176,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         child: _buildTableRow(
           user['_id'],
           user['name'] ?? "Unknown",
-          user['blockLot'] ?? "N/A",
+          user['blockLot'] ?? user['blocklot'] ?? "N/A",
           (user['role'] ?? "resident").toString().toUpperCase(),
           user['mobileNumber'] ?? "N/A",
           user['email'] ?? "N/A",
@@ -286,11 +286,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
         width: 75,
         height: 22,
         child: ElevatedButton(
-          onPressed: () {
-            if (label == "APPROVE") _updateStatus(id, "active");
-            if (label == "REJECT") _updateStatus(id, "rejected");
-            if (label == "RESTORE") _updateStatus(id, "pending");
-            if (label == "VIEW") _showProofDialog(id);
+          onPressed: () async {
+            if (label == "APPROVE") await _updateStatus(id, "active");
+            if (label == "REJECT") await _updateStatus(id, "rejected");
+            if (label == "RESTORE") await _updateStatus(id, "pending");
+            if (label == "VIEW") {
+              await _showProofDialog(id);
+              _fetchUsersFromDB();
+            }
           },
           style: ElevatedButton.styleFrom(
             backgroundColor: btnColor,
@@ -312,17 +315,58 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
   }
 
-  void _showProofDialog(String userId) {
+  Future<void> _showProofDialog(String userId) async {
     final user = allUsers.firstWhere((u) => u['_id'] == userId);
-    showDialog(
+    final String? proofPath = user['proofOfResidencyPath'];
+    String displayUrl = "";
+
+    // ✅ CLOUDINARY LOGIC: Check if path is a full URL or local path
+    if (proofPath != null && proofPath.isNotEmpty) {
+      if (proofPath.startsWith('http')) {
+        displayUrl = proofPath; // Full Cloudinary URL
+      } else {
+        // Old local path fallback
+        String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
+        String cleanPath = proofPath.startsWith('/')
+            ? proofPath.substring(1)
+            : proofPath;
+        displayUrl = '$baseUrl/$cleanPath';
+      }
+    }
+
+    debugPrint("📸 RESIDENCY PROOF URL: $displayUrl");
+
+    await showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text("Proof of Residency: ${user['name']}"),
-        content: user['proofOfResidencyPath'] != null
-            ? Image.network(
-                '${AppConfig.apiUrl}/${user['proofOfResidencyPath']}',
-              )
-            : const Text("No image proof uploaded."),
+        content: SizedBox(
+          width: 500,
+          height: 400,
+          child: displayUrl.isNotEmpty
+              ? Image.network(
+                  displayUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(child: CircularProgressIndicator());
+                  },
+                  errorBuilder: (context, error, stackTrace) => Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: const [
+                        Icon(Icons.broken_image, size: 50, color: Colors.grey),
+                        SizedBox(height: 10),
+                        Text(
+                          "COULD NOT LOAD IMAGE",
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : const Center(child: Text("No image proof uploaded.")),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -391,7 +435,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 height: 40,
                 child: TextField(
                   controller: _searchController,
-                  onChanged: _onSearchChanged, // ✅ Connected search logic
+                  onChanged: _onSearchChanged,
                   decoration: InputDecoration(
                     hintText: "SEARCH",
                     prefixIcon: const Icon(Icons.search),
@@ -408,12 +452,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
               _buildTopTab("ACCOUNT APPROVAL", isActive: true),
               const SizedBox(width: 10),
               GestureDetector(
-                onTap: () => Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const AccountsListScreen(),
-                  ),
-                ),
+                onTap: () =>
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const AccountsListScreen(),
+                      ),
+                    ).then(
+                      (_) => _fetchUsersFromDB(),
+                    ), // ✅ Refresh if returning from list
                 child: _buildTopTab("ACCOUNTS", isActive: false),
               ),
             ],

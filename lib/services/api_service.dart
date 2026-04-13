@@ -16,6 +16,16 @@ class ApiService {
     return _token;
   }
 
+  // Helper to get standard headers
+  static Future<Map<String, String>> _getHeaders() async {
+    final token = await _getToken();
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
   // ================= AUTHENTICATION =================
 
   static Future<Map<String, dynamic>?> login(
@@ -39,10 +49,8 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         _token = data['token'];
-
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('auth_token', _token!);
-
         debugPrint("✅ Login Successful. Token stored.");
         return data;
       } else {
@@ -57,31 +65,68 @@ class ApiService {
 
   // ================= PAYMENTS & BILLING =================
 
-  // ✅ FIXED: Updated path to '/create-bill' to match backend routes
-  static Future<bool> createBill(Map<String, dynamic> billData) async {
+  static Future<bool> sendManualReminder(String billId) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.post(
-        Uri.parse('$baseUrl/payments/create-bill'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode(billData),
+        Uri.parse('$baseUrl/payments/send-reminder'),
+        headers: headers,
+        body: jsonEncode({'billId': billId}),
       );
-      return response.statusCode == 201 || response.statusCode == 200;
+      return response.statusCode == 200;
     } catch (e) {
-      debugPrint("❌ createBill Error: $e");
       return false;
     }
   }
 
-  /// FETCH ALL PAYMENTS (Admin View)
+  // ✅ ADDED: Archive Bill (Soft Delete)
+  static Future<bool> archiveBill(String billId) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.delete(
+        Uri.parse('$baseUrl/payments/$billId'),
+        headers: headers,
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint("🌐 Archive Error: $e");
+      return false;
+    }
+  }
+
+  // ✅ ADDED: Restore Bill
+  static Future<bool> restoreBill(String billId) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.put(
+        Uri.parse('$baseUrl/payments/restore/$billId'),
+        headers: headers,
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint("🌐 Restore Error: $e");
+      return false;
+    }
+  }
+
+  static Future<bool> createBill(Map<String, dynamic> billData) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.post(
+        Uri.parse('$baseUrl/payments/create-bill'),
+        headers: headers,
+        body: jsonEncode(billData),
+      );
+      return response.statusCode == 201 || response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
   static Future<List<dynamic>> fetchAllPayments() async {
     try {
       final token = await _getToken();
       if (token == null) return [];
-
       final response = await http
           .get(
             Uri.parse('$baseUrl/payments/all'),
@@ -91,7 +136,6 @@ class ApiService {
             },
           )
           .timeout(const Duration(seconds: 20));
-
       if (response.statusCode == 200) {
         final decodedData = jsonDecode(response.body);
         if (decodedData is List) return decodedData;
@@ -100,17 +144,14 @@ class ApiService {
       }
       return [];
     } catch (e) {
-      debugPrint("❌ fetchAllPayments Error: $e");
       return [];
     }
   }
 
-  /// FETCH MY BILLS (Resident View)
   static Future<List<dynamic>> fetchMyBills() async {
     try {
       final token = await _getToken();
       if (token == null) return [];
-
       final response = await http
           .get(
             Uri.parse('$baseUrl/payments/my-bills'),
@@ -120,64 +161,45 @@ class ApiService {
             },
           )
           .timeout(const Duration(seconds: 20));
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      }
+      if (response.statusCode == 200) return jsonDecode(response.body);
       return [];
     } catch (e) {
-      debugPrint("❌ fetchMyBills Error: $e");
       return [];
     }
   }
 
-  /// GET PAYMONGO URL (Resident Checkout)
   static Future<String?> getPayMongoUrl(
     String billId,
     double amount,
     String type,
   ) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.post(
         Uri.parse('$baseUrl/payments/paymongo-link'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: headers,
         body: jsonEncode({'billId': billId, 'amount': amount, 'type': type}),
       );
-
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         return data['checkoutUrl'];
-      } else {
-        debugPrint("❌ PayMongo URL Error: ${response.body}");
-        return null;
       }
+      return null;
     } catch (e) {
-      debugPrint("❌ Network Error getPayMongoUrl: $e");
       return null;
     }
   }
 
-  /// GENERATE BILL (Admin Create)
-  /// ✅ FIXED: Updated path to '/create-bill' to match backend routes
   static Future<bool> generateBill(Map<String, dynamic> billData) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.post(
         Uri.parse('$baseUrl/payments/create-bill'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
+        headers: headers,
         body: jsonEncode(billData),
       );
       return response.statusCode == 201 || response.statusCode == 200;
     } catch (e) {
-      debugPrint("❌ generateBill Error: $e");
       return false;
     }
   }
@@ -188,7 +210,6 @@ class ApiService {
     try {
       final token = await _getToken();
       if (token == null) return [];
-
       final response = await http
           .get(
             Uri.parse('$baseUrl/announcements'),
@@ -199,7 +220,6 @@ class ApiService {
             },
           )
           .timeout(const Duration(seconds: 45));
-
       if (response.statusCode == 200) {
         final decodedData = jsonDecode(response.body);
         if (decodedData is Map && decodedData.containsKey('data'))
@@ -208,7 +228,6 @@ class ApiService {
       }
       return [];
     } catch (e) {
-      debugPrint("Error fetching announcements: $e");
       return [];
     }
   }
@@ -224,18 +243,16 @@ class ApiService {
       var uri = Uri.parse('$baseUrl/announcements');
       var request = http.MultipartRequest('POST', uri);
       request.headers['Authorization'] = 'Bearer $token';
-
       request.fields['title'] = title;
       request.fields['content'] = content;
       request.fields['type'] = type;
       request.fields['status'] = "PUBLISHED";
       request.fields['date'] = DateTime.now().toIso8601String();
-
       if (file != null) {
         if (kIsWeb && file.bytes != null) {
           request.files.add(
             http.MultipartFile.fromBytes(
-              'file',
+              'image',
               file.bytes!,
               filename: file.name,
             ),
@@ -243,21 +260,19 @@ class ApiService {
         } else if (file.path != null) {
           request.files.add(
             await http.MultipartFile.fromPath(
-              'file',
+              'image',
               file.path!,
               filename: file.name,
             ),
           );
         }
       }
-
       var streamedResponse = await request.send().timeout(
         const Duration(seconds: 60),
       );
       var response = await http.Response.fromStream(streamedResponse);
       return response.statusCode == 201 || response.statusCode == 200;
     } catch (e) {
-      debugPrint("❌ API Error creating announcement: $e");
       return false;
     }
   }
@@ -268,13 +283,10 @@ class ApiService {
     bool? isPinned,
   ) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.post(
         Uri.parse('$baseUrl/announcements/status/$id'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: headers,
         body: jsonEncode({
           'status': status.toUpperCase(),
           'isPinned': isPinned ?? false,
@@ -282,7 +294,6 @@ class ApiService {
       );
       return response.statusCode == 200;
     } catch (e) {
-      debugPrint("🌐 Connection Error updating status: $e");
       return false;
     }
   }
@@ -293,12 +304,10 @@ class ApiService {
     try {
       final token = await _getToken();
       if (token == null) return [];
-
       final response = await http.get(
         Uri.parse('$baseUrl/auth/all-users'),
         headers: {'Authorization': 'Bearer $token'},
       );
-
       if (response.statusCode == 200) {
         final decodedData = jsonDecode(response.body);
         if (decodedData is List) return decodedData;
@@ -307,7 +316,6 @@ class ApiService {
       }
       return [];
     } catch (e) {
-      debugPrint("❌ API Error fetching users: $e");
       return [];
     }
   }
@@ -317,13 +325,10 @@ class ApiService {
     String status,
   ) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.put(
         Uri.parse('$baseUrl/auth/update-status/$userId'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: headers,
         body: jsonEncode({'status': status.toLowerCase()}),
       );
       return jsonDecode(response.body);
@@ -332,31 +337,19 @@ class ApiService {
     }
   }
 
-  // ✅ ADDED: Update User Profile (for Edit function)
   static Future<bool> updateUser(
     String userId,
     Map<String, dynamic> updatedData,
   ) async {
     try {
-      final token = await _getToken();
+      final headers = await _getHeaders();
       final response = await http.put(
         Uri.parse('$baseUrl/auth/update-profile/$userId'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: headers,
         body: jsonEncode(updatedData),
       );
-
-      if (response.statusCode == 200) {
-        debugPrint("✅ User updated successfully");
-        return true;
-      } else {
-        debugPrint("❌ Failed to update user: ${response.body}");
-        return false;
-      }
+      return response.statusCode == 200;
     } catch (e) {
-      debugPrint("🌐 API Error updating user: $e");
       return false;
     }
   }
@@ -365,10 +358,56 @@ class ApiService {
     return await updateUserStatus(userId, 'archived');
   }
 
+  // ================= INCIDENT & PANIC =================
+
+  static Future<bool> updateIncidentStatus(String id, String status) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/incidents/$id'),
+        headers: headers,
+        body: jsonEncode({'status': status.toLowerCase()}),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> resolvePanicAlert(String id) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/panic/resolve/$id'),
+        headers: headers,
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ================= DASHBOARD =================
+
+  static Future<Map<String, dynamic>?> fetchDashboardStats() async {
+    try {
+      final token = await _getToken();
+      final response = await http.get(
+        Uri.parse('$baseUrl/dashboard/stats'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ================= SYSTEM =================
+
   static Future<void> logout() async {
     _token = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
-    debugPrint("👋 Logged out. Token cleared.");
   }
 }

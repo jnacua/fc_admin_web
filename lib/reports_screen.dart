@@ -5,12 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'sidebar.dart';
 import 'config.dart';
 
-// DATA MODEL expanded to handle both Incidents and Audit Logs
+// DATA MODEL expanded to handle Incidents, Audit Logs, and Panic Alerts
 class Report {
   final String id;
   final String title;
   final String reporter;
-  final String module; // "INCIDENT" or "AUDIT"
+  final String module; // "INCIDENT", "AUDIT", or "PANIC"
   final String date;
   final String status;
   final String description;
@@ -49,7 +49,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _fetchAllData();
   }
 
-  // --- 1. FETCH BOTH INCIDENTS AND AUDIT TRAIL ---
+  // --- 1. FETCH INCIDENTS, AUDIT TRAIL, AND PANIC ALERTS ---
   Future<void> _fetchAllData() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -61,6 +61,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
       final incidentUrl = Uri.parse('${AppConfig.apiUrl}/incidents');
       final auditUrl = Uri.parse('${AppConfig.apiUrl}/audit');
+      final panicUrl = Uri.parse('${AppConfig.apiUrl}/panic/my-alerts');
+
+      debugPrint("📡 [DEBUG] STARTING FETCH FROM: $panicUrl");
 
       final responses = await Future.wait([
         http
@@ -69,39 +72,40 @@ class _ReportsScreenState extends State<ReportsScreen> {
         http
             .get(auditUrl, headers: {"Authorization": "Bearer $token"})
             .timeout(const Duration(seconds: 10)),
+        http
+            .get(panicUrl, headers: {"Authorization": "Bearer $token"})
+            .timeout(const Duration(seconds: 10)),
       ]);
 
       List<Report> tempReports = [];
 
-      // Parse Incidents (Index 0)
+      // --- Parse Incidents (Index 0) ---
       if (responses[0].statusCode == 200) {
         final List<dynamic> incidentData = jsonDecode(responses[0].body);
         tempReports.addAll(
           incidentData.map((json) {
-            String reporterName = "RESIDENT";
-            if (json['userName'] != null) {
-              reporterName = json['userName'];
-            } else if (json['user'] != null && json['user'] is Map) {
-              reporterName = json['user']['name'] ?? "RESIDENT";
-            }
-
+            String reporterName =
+                json['userName'] ??
+                (json['user'] is Map ? json['user']['name'] : "RESIDENT");
             return Report(
               id: json['_id'] ?? '',
               title: (json['category'] ?? 'General').toString().toUpperCase(),
               reporter: reporterName.toString().toUpperCase(),
               module: "INCIDENT",
               date: json['createdAt']?.toString().substring(0, 10) ?? "N/A",
-              status: (json['status'] ?? 'PENDING').toString().toUpperCase(),
+              status: (json['status'] ?? 'PENDING')
+                  .toString()
+                  .toUpperCase()
+                  .trim(),
               description: json['description'] ?? '',
               location: json['location'] ?? 'N/A',
-              // Check for both possible image keys
               image: json['incidentPhoto'] ?? json['image'],
             );
           }),
         );
       }
 
-      // Parse Audit Trail (Index 1)
+      // --- Parse Audit Trail (Index 1) ---
       if (responses[1].statusCode == 200) {
         final List<dynamic> auditData = jsonDecode(responses[1].body);
         tempReports.addAll(
@@ -127,13 +131,55 @@ class _ReportsScreenState extends State<ReportsScreen> {
         );
       }
 
+      // --- Parse Panic Alerts (Index 2) ---
+      if (responses[2].statusCode == 200) {
+        final List<dynamic> panicData = jsonDecode(responses[2].body);
+        debugPrint(
+          "🟢 [DEBUG] PANIC API SUCCESS: Found ${panicData.length} items.",
+        );
+
+        for (var json in panicData) {
+          try {
+            // ✅ FIX: Using 'residentName' to match your MongoDB Compass screenshot
+            String name = json['residentName'] ?? json['userName'] ?? "UNKNOWN";
+            String rawStatus = (json['status'] ?? 'PENDING')
+                .toString()
+                .toUpperCase()
+                .trim();
+            if (rawStatus == "DONE") rawStatus = "RESOLVED";
+
+            tempReports.add(
+              Report(
+                id: json['_id'] ?? '',
+                title: "EMERGENCY SOS",
+                reporter: name.toUpperCase(),
+                module: "PANIC",
+                date: json['createdAt']?.toString().substring(0, 10) ?? "N/A",
+                status: rawStatus,
+                description: "Emergency signal broadcasted from mobile device.",
+                location: json['houseNo'] ?? 'Unknown Location',
+                image: null,
+              ),
+            );
+          } catch (e) {
+            debugPrint("⚠️ [DEBUG] Error parsing panic item: $e");
+          }
+        }
+      } else {
+        debugPrint(
+          "🔴 [DEBUG] PANIC API ERROR: Status ${responses[2].statusCode}",
+        );
+      }
+
       setState(() {
         tempReports.sort((a, b) => b.date.compareTo(a.date));
         allReports = tempReports;
         _isLoading = false;
       });
+
+      debugPrint("✅ [DEBUG] TOTAL REPORTS LOADED: ${allReports.length}");
     } catch (e) {
-      debugPrint("Global Fetch Error: $e");
+      debugPrint("❌ [DEBUG] GLOBAL FETCH ERROR: $e");
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -144,8 +190,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final token =
           prefs.getString('auth_token') ?? prefs.getString('jwt_token');
-
-      debugPrint("🚀 Updating Incident $id to $newStatus...");
 
       final url = Uri.parse('${AppConfig.apiUrl}/incidents/$id');
       final response = await http.patch(
@@ -158,10 +202,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
 
       if (response.statusCode == 200) {
-        debugPrint("✅ Update Success!");
-        _fetchAllData(); // Refresh the list
-      } else {
-        debugPrint("❌ Update Failed: ${response.body}");
+        _fetchAllData();
       }
     } catch (e) {
       debugPrint("Update Error: $e");
@@ -187,6 +228,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               _detailRow("User:", report.reporter),
               _detailRow("Date:", report.date),
               _detailRow("Location:", report.location),
+              _detailRow("Status:", report.status),
               const Divider(),
               const Text(
                 "CONTENT:",
@@ -199,9 +241,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Image.network(
-                    '${AppConfig.apiUrl}/${report.image}',
+                    '${AppConfig.baseUrl}/${report.image}',
                     errorBuilder: (c, e, s) =>
-                        const Text("Could not load image proof."),
+                        const Text("No image proof available."),
                   ),
                 ),
               ],
@@ -223,7 +265,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     child: Row(
       children: [
         Text("$l ", style: const TextStyle(fontWeight: FontWeight.bold)),
-        Text(v),
+        Expanded(child: Text(v)),
       ],
     ),
   );
@@ -287,21 +329,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final filtered = allReports.where((report) {
       bool matchesModule =
           (activeModule == "ALL") || (report.module == activeModule);
-      bool matchesStatus =
-          (activeStatus == "ALL") ||
-          (report.status.trim().toUpperCase() ==
-              activeStatus.trim().toUpperCase());
+      bool matchesStatus = true;
+      if (activeStatus != "ALL") {
+        matchesStatus =
+            report.status.trim().toUpperCase() ==
+            activeStatus.trim().toUpperCase();
+      }
       return matchesModule && matchesStatus;
     }).toList();
 
     if (filtered.isEmpty) {
       return [
-        const Center(
+        Center(
           child: Padding(
-            padding: EdgeInsets.all(50),
+            padding: const EdgeInsets.all(50),
             child: Text(
-              "NO DATA MATCHES FILTERS",
-              style: TextStyle(fontWeight: FontWeight.bold),
+              "NO DATA MATCHES FILTERS (${allReports.length} TOTAL ITEMS LOADED)",
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
         ),
@@ -325,7 +369,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Widget _buildTableRow(Report report) {
-    bool isPending = report.status == "PENDING" || report.status == "PENDING ";
+    String normalizedStatus = report.status.trim().toUpperCase();
+    bool isPending = normalizedStatus == "PENDING";
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
@@ -360,7 +405,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 11,
-                color: report.module == "AUDIT" ? Colors.blue : Colors.black,
+                color: report.module == "AUDIT"
+                    ? Colors.blue
+                    : (report.module == "PANIC" ? Colors.red : Colors.black),
               ),
             ),
           ),
@@ -375,13 +422,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Expanded(
             flex: 2,
             child: Text(
-              report.status,
+              normalizedStatus,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontWeight: FontWeight.w900,
                 fontSize: 11,
                 color:
-                    (report.status == "RESOLVED" || report.status == "LOGGED")
+                    (normalizedStatus == "RESOLVED" ||
+                        normalizedStatus == "LOGGED")
                     ? Colors.green
                     : Colors.orange,
               ),
@@ -389,16 +437,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
           Expanded(
             flex: 2,
-            child: Column(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 _buildActionBtn("VIEW", () => _showReportDetails(report)),
-                // Ensure the button shows for BOTH Incident and Pending
-                if (report.module == "INCIDENT" && isPending)
+                if (report.module == "INCIDENT" && isPending) ...[
+                  const SizedBox(width: 4),
                   _buildActionBtn(
                     "DONE",
                     () => _updateStatus(report.id, "resolved"),
                     color: Colors.green,
                   ),
+                ],
               ],
             ),
           ),
@@ -412,25 +462,20 @@ class _ReportsScreenState extends State<ReportsScreen> {
     VoidCallback onTap, {
     Color color = const Color(0xFF176F63),
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: SizedBox(
-        width: 70,
-        height: 22,
-        child: ElevatedButton(
-          onPressed: onTap,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold),
-          ),
+    return SizedBox(
+      width: 50,
+      height: 22,
+      child: ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold),
         ),
       ),
     );
@@ -469,16 +514,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           Row(
             children: [
-              SizedBox(
+              const SizedBox(
                 width: 200,
                 height: 35,
                 child: TextField(
                   decoration: InputDecoration(
                     hintText: "SEARCH",
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
                   ),
                 ),
               ),
@@ -486,6 +529,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
               _buildModuleTab("ALL"),
               const SizedBox(width: 8),
               _buildModuleTab("INCIDENT"),
+              const SizedBox(width: 8),
+              _buildModuleTab("PANIC"),
               const SizedBox(width: 8),
               _buildModuleTab("AUDIT"),
             ],

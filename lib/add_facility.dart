@@ -65,7 +65,10 @@ class _AddFacilityDialogState extends State<AddFacilityDialog> {
           true,
         ); // ✅ Return 'true' to trigger refresh on main screen
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("FACILITY ADDED SUCCESSFULLY")),
+          const SnackBar(
+            content: Text("FACILITY ADDED SUCCESSFULLY"),
+            backgroundColor: Color(0xFF176F63),
+          ),
         );
       } else {
         debugPrint("Save Failed: ${response.body}");
@@ -77,9 +80,11 @@ class _AddFacilityDialogState extends State<AddFacilityDialog> {
       }
     } catch (e) {
       debugPrint("Error: $e");
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("CONNECTION ERROR")));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text("CONNECTION ERROR")));
+      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -156,37 +161,6 @@ class _AddFacilityDialogState extends State<AddFacilityDialog> {
                       controller: _descController,
                       hint: "ENTER A BRIEF DESCRIPTION",
                       maxLines: 5,
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: SizedBox(
-                        width: 140,
-                        height: 35,
-                        child: ElevatedButton.icon(
-                          onPressed: () {},
-                          icon: const Icon(
-                            Icons.attach_file,
-                            size: 18,
-                            color: Colors.black54,
-                          ),
-                          label: const Text(
-                            "ATTACH FILE",
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.black54,
-                              fontSize: 12,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.grey[300],
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),

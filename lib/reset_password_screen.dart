@@ -1,16 +1,104 @@
 import 'package:flutter/material.dart';
-import 'login_screen.dart'; // Ensure this matches your login file name
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'login_screen.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
-  const ResetPasswordScreen({super.key});
+  final String email;
+  final String otp;
+
+  // ✅ Receive email and otp from the Verify screen
+  const ResetPasswordScreen({
+    super.key,
+    required this.email,
+    required this.otp,
+  });
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+
   bool _obscurePassword1 = true;
   bool _obscurePassword2 = true;
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  // ✅ BACKEND INTEGRATION LOGIC
+  Future<void> _handleReset() async {
+    final newPassword = _passwordController.text;
+    final confirmPassword = _confirmController.text;
+
+    if (newPassword.isEmpty || confirmPassword.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please fill in all fields")),
+      );
+      return;
+    }
+
+    if (newPassword != confirmPassword) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Passwords do not match!")));
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      // Replace with your actual Render URL
+      final url = Uri.parse(
+        'https://fcapp-backend.onrender.com/api/auth/reset-password',
+      );
+
+      final response = await http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "email": widget.email,
+          "otp": widget.otp,
+          "newPassword": newPassword,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Password Reset Successful!"),
+            backgroundColor: Color(0xFF176F63),
+          ),
+        );
+
+        // Clear stack and go to Login
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const LoginScreen()),
+          (route) => false,
+        );
+      } else {
+        final error = jsonDecode(response.body);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error['message'] ?? "Reset failed")),
+        );
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Connection failed: $e")));
+    } finally {
+      setState(() => _isLoading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +112,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             child: Stack(
               alignment: Alignment.topCenter,
               children: [
-                // Layer 1 (Bottom): Main Card
                 Container(
                   margin: const EdgeInsets.only(top: 50),
                   padding: const EdgeInsets.fromLTRB(24, 120, 24, 30),
@@ -42,7 +129,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Title
                       const Text(
                         "RESET PASSWORD",
                         style: TextStyle(
@@ -55,72 +141,22 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
                       // Input 1: New Password
                       TextField(
+                        controller: _passwordController,
                         obscureText: _obscurePassword1,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.grey[200],
-                          hintText: 'ENTER NEW PASSWORD',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[500],
-                          ),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword1
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
-                              color: Colors.grey,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _obscurePassword1 = !_obscurePassword1;
-                              });
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 16,
-                            horizontal: 16,
-                          ),
+                        decoration: _buildInputDecoration(
+                          'ENTER NEW PASSWORD',
+                          1,
                         ),
                       ),
                       const SizedBox(height: 16),
 
                       // Input 2: Confirm Password
                       TextField(
+                        controller: _confirmController,
                         obscureText: _obscurePassword2,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.grey[200],
-                          hintText: 'CONFIRM NEW PASSWORD',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[500],
-                          ),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword2
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
-                              color: Colors.grey,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _obscurePassword2 = !_obscurePassword2;
-                              });
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 16,
-                            horizontal: 16,
-                          ),
+                        decoration: _buildInputDecoration(
+                          'CONFIRM NEW PASSWORD',
+                          2,
                         ),
                       ),
                       const SizedBox(height: 30),
@@ -130,24 +166,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         width: double.infinity,
                         height: 50,
                         child: ElevatedButton(
-                          onPressed: () {
-                            // 1. Show Success Message
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Password Reset Successful!"),
-                                backgroundColor: Color(0xFF176F63),
-                              ),
-                            );
-
-                            // 2. Navigate back to Login (and clear history)
-                            Navigator.pushAndRemoveUntil(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const LoginScreen(),
-                              ),
-                              (route) => false,
-                            );
-                          },
+                          onPressed: _isLoading ? null : _handleReset,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF176F63),
                             foregroundColor: Colors.white,
@@ -156,20 +175,24 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                             ),
                             elevation: 2,
                           ),
-                          child: const Text(
-                            'RESET PASSWORD',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          child: _isLoading
+                              ? const CircularProgressIndicator(
+                                  color: Colors.white,
+                                )
+                              : const Text(
+                                  'RESET PASSWORD',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                // Layer 2 (Top): Logo (Wrapped in IgnorePointer)
+                // Logo Placement
                 IgnorePointer(
                   child: Container(
                     decoration: BoxDecoration(
@@ -199,6 +222,37 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  // Helper for consistent UI
+  InputDecoration _buildInputDecoration(String hint, int index) {
+    return InputDecoration(
+      filled: true,
+      fillColor: Colors.grey[200],
+      hintText: hint,
+      hintStyle: TextStyle(fontSize: 12, color: Colors.grey[500]),
+      suffixIcon: IconButton(
+        icon: Icon(
+          index == 1
+              ? (_obscurePassword1 ? Icons.visibility_off : Icons.visibility)
+              : (_obscurePassword2 ? Icons.visibility_off : Icons.visibility),
+          color: Colors.grey,
+        ),
+        onPressed: () {
+          setState(() {
+            if (index == 1)
+              _obscurePassword1 = !_obscurePassword1;
+            else
+              _obscurePassword2 = !_obscurePassword2;
+          });
+        },
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
     );
   }
 }

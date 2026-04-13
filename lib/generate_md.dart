@@ -55,19 +55,21 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
     setState(() => isSubmitting = true);
 
     int successCount = 0;
+    // Clean the currency symbol if the user typed it manually
     double billAmount =
         double.tryParse(amountController.text.replaceAll('₱', '').trim()) ??
         200.0;
 
     // Loop through every resident and hit the API
     for (var resident in widget.residents) {
+      // ✅ ENSURE: resident['_id'] is a valid MongoDB ObjectId string
       final success = await ApiService.generateBill({
-        "userId": resident['_id'],
+        "userId": resident['_id'], // This links to the User model for emails
         "userName": resident['name'],
         "amount": billAmount,
         "type": "Monthly Dues",
         "status": "UNPAID",
-        "month": selectedMonth, // ✅ Uses the selected month from dropdown
+        "month": selectedMonth,
         "year": 2026,
       });
       if (success) successCount++;
@@ -75,7 +77,7 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
 
     if (mounted) {
       setState(() => isSubmitting = false);
-      Navigator.pop(context); // Close dialog
+      Navigator.pop(context, true); // ✅ Pass 'true' back to refresh the list
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: const Color(0xFF176F63),
@@ -100,20 +102,16 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // --- TITLE ---
               const Text(
                 "GENERATE MONTHLY DUE BILL",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 40),
-
-              // --- INPUTS ---
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 child: Column(
                   children: [
-                    // ROW 1: AMOUNT
                     _buildRow(
                       "MONTHLY DUE AMOUNT:",
                       _buildEditableTextField(
@@ -122,15 +120,11 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
                       ),
                     ),
                     const SizedBox(height: 20),
-
-                    // ROW 2: MONTH DROPDOWN (Replaced Schedule)
                     _buildRow("SELECT BILLING MONTH:", _buildMonthDropdown()),
                   ],
                 ),
               ),
               const SizedBox(height: 50),
-
-              // --- BOTTOM BUTTONS (Action) ---
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -191,8 +185,6 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
     );
   }
 
-  // --- HELPER WIDGETS ---
-
   Widget _buildRow(String label, Widget input) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -220,6 +212,7 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: TextField(
         controller: controller,
+        keyboardType: TextInputType.number,
         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
         decoration: InputDecoration(
           hintText: hint,

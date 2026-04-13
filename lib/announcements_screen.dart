@@ -144,6 +144,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   }
 
   void _viewAnnouncement(dynamic item) {
+    // Check if there is an image URL in the 'file' field
+    final String? imageUrl = item['file'];
+
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
@@ -160,82 +163,128 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           ),
           child: Material(
             borderRadius: BorderRadius.circular(15),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF176F63),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(13),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF176F63),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(13),
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline, color: Colors.white),
-                      const SizedBox(width: 10),
-                      const Text(
-                        "ANNOUNCEMENT DETAILS",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(25),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          item['type']?.toString().toUpperCase() ?? "GENERAL",
-                          style: const TextStyle(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.info_outline, color: Colors.white),
+                        const SizedBox(width: 10),
+                        const Text(
+                          "ANNOUNCEMENT DETAILS",
+                          style: TextStyle(
+                            color: Colors.white,
                             fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                            letterSpacing: 1,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 15),
-                      Text(
-                        item['title']?.toString().toUpperCase() ?? "",
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
+                        const Spacer(),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close, color: Colors.white),
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        "Posted on: ${item['createdAt']?.toString().split('T')[0]}",
-                        style: TextStyle(color: Colors.grey[600]),
-                      ),
-                      const Divider(height: 40),
-                      Text(
-                        item['content'] ?? "",
-                        style: const TextStyle(fontSize: 16, height: 1.5),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.all(25),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[200],
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            item['type']?.toString().toUpperCase() ?? "GENERAL",
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        Text(
+                          item['title']?.toString().toUpperCase() ?? "",
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          "Posted on: ${item['createdAt']?.toString().split('T')[0]}",
+                          style: TextStyle(color: Colors.grey[600]),
+                        ),
+                        const Divider(height: 40),
+
+                        // ✅ IMAGE SECTION ADDED HERE
+                        if (imageUrl != null && imageUrl.isNotEmpty) ...[
+                          const Text(
+                            "ATTACHMENT:",
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(
+                              imageUrl,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                              loadingBuilder:
+                                  (context, child, loadingProgress) {
+                                    if (loadingProgress == null) return child;
+                                    return const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(20.0),
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    );
+                                  },
+                              errorBuilder: (context, error, stackTrace) {
+                                return Container(
+                                  height: 150,
+                                  width: double.infinity,
+                                  color: Colors.grey[300],
+                                  child: const Icon(
+                                    Icons.broken_image,
+                                    size: 50,
+                                    color: Colors.grey,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ],
+
+                        Text(
+                          item['content'] ?? "",
+                          style: const TextStyle(fontSize: 16, height: 1.5),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

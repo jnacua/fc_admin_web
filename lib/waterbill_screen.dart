@@ -8,6 +8,7 @@ import 'generate_waterbill.dart';
 import 'services/api_service.dart';
 import 'waterbill_receipt.dart';
 import 'config.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class WaterBillScreen extends StatefulWidget {
   const WaterBillScreen({super.key});
@@ -25,8 +26,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   String currentMonthFilter = "ALL MONTHS";
 
   final TextEditingController _searchController = TextEditingController();
-
-  // ✅ Rate Controller (Default 25.00)
   final TextEditingController _rateController = TextEditingController(
     text: "25.00",
   );
@@ -84,49 +83,16 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
             (currentStatusFilter == "ALL") ||
             (bill['status'].toString().toUpperCase() ==
                 currentStatusFilter.toUpperCase());
-
         bool matchesMonth =
             (currentMonthFilter == "ALL MONTHS") ||
             (bill['month'].toString().toUpperCase() ==
                 currentMonthFilter.toUpperCase());
-
         bool matchesSearch = bill['userName'].toString().toLowerCase().contains(
           _searchController.text.toLowerCase(),
         );
-
         return matchesStatus && matchesMonth && matchesSearch;
       }).toList();
     });
-  }
-
-  Future<void> _sendReminder(dynamic bill) async {
-    final String userName = bill['userName'] ?? "Resident";
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text("Sending email reminder to $userName...")),
-    );
-
-    try {
-      final response = await http.post(
-        Uri.parse('${AppConfig.apiUrl}/api/payments/send-reminder'),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"billId": bill['_id']}),
-      );
-
-      if (response.statusCode == 200) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Email reminder successfully sent!"),
-            backgroundColor: Color(0xFF176F63),
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Error: Could not send reminder.")),
-      );
-    }
   }
 
   @override
@@ -188,7 +154,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                                   ),
                                 ),
                                 const Spacer(),
-                                // ✅ UI CHANGE: Rate input is now beside the button
                                 _buildRateInput(),
                                 const SizedBox(width: 10),
                                 _buildGenerateWaterBtn(),
@@ -249,6 +214,8 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     );
   }
 
+  // --- UI COMPONENTS ---
+
   Widget _buildHeader() => Container(
     color: Colors.white,
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -292,7 +259,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     ),
   );
 
-  // ✅ Rate Input beside the Generate button
   Widget _buildRateInput() => Container(
     width: 110,
     height: 40,
@@ -305,11 +271,7 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
       controller: _rateController,
       keyboardType: TextInputType.number,
       textAlign: TextAlign.center,
-      style: const TextStyle(
-        fontWeight: FontWeight.bold,
-        fontSize: 13,
-        color: Colors.black,
-      ),
+      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
       decoration: const InputDecoration(
         prefixText: "₱",
         suffixText: "/m³",
@@ -623,9 +585,51 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                   );
                 }),
                 const SizedBox(height: 2),
-                isPaid
-                    ? _buildActionBtn("ARCHIVE", () {})
-                    : _buildActionBtn("REMIND", () => _sendReminder(bill)),
+                // ✅ Functional ARCHIVE Button with Confirmation
+                if (isPaid)
+                  _buildActionBtn("ARCHIVE", () {
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text("Archive Record"),
+                        content: const Text(
+                          "Are you sure you want to remove this record from the active list?",
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text(
+                              "CANCEL",
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              bool success = await ApiService.archiveBill(
+                                bill['_id'],
+                              );
+                              if (success) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Record archived successfully!",
+                                    ),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                                _loadData(); // Refresh the list
+                              }
+                            },
+                            child: const Text(
+                              "ARCHIVE",
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
               ],
             ),
           ),
@@ -659,10 +663,7 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     onPressed: () async {
       final residentsList = await ApiService.fetchAllUsers();
       if (!mounted) return;
-
-      // Pass the dynamic rate
       final double currentRate = double.tryParse(_rateController.text) ?? 25.0;
-
       final result = await showDialog(
         context: context,
         builder: (context) => GenerateWaterBillDialog(

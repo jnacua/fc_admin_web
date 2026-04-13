@@ -1,176 +1,333 @@
 import 'package:flutter/material.dart';
-import 'sidebar.dart'; // Make sure this file exists in the same folder
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'sidebar.dart';
+import 'config.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
   @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  Map<String, dynamic>? stats;
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchDashboardData();
+  }
+
+  Future<void> _fetchDashboardData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      final response = await http.get(
+        Uri.parse('${AppConfig.apiUrl}/dashboard/stats'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        setState(() {
+          stats = jsonDecode(response.body);
+          isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Dashboard Data Error: $e");
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF176F63)),
+        ),
+      );
+    }
+
+    final rData = stats?['reports'] ?? {};
+    final pData = stats?['payments'] ?? {};
+    final hData = stats?['homeowners'] ?? {};
+    final bData = stats?['bookings'] ?? {};
+
+    double reportTotal = (rData['total'] ?? 1).toDouble();
+
     return Scaffold(
-      backgroundColor: const Color(0xFFE0E0E0), // Light grey background
+      backgroundColor: const Color(0xFFE0E0E0),
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. CALL THE SIDEBAR MODULE
-          // We keep this separate so you can just copy-paste this line 
-          // to other screens (changing the activeRoute).
           const SideNav(activeRoute: '/dashboard'),
-
-          // 2. DASHBOARD CONTENT (Everything else is defined below in this file)
           Expanded(
             child: Column(
               children: [
-                _buildHeader(), // The Top Bar (Title + Admin Profile)
+                _buildHeader(),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // --- ROW 1: REPORTS ---
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 4,
-                              child: _buildCard(
-                                title: "REPORTS",
-                                icon: Icons.warning_amber_rounded,
-                                child: Column(
-                                  children: [
-                                    _buildStatRow("SUBMITTED", "25", Colors.blue),
-                                    _buildStatRow("IN PROGRESS", "10", Colors.yellow),
-                                    _buildStatRow("COMPLETED", "15", Colors.green),
-                                  ],
+                  child: RefreshIndicator(
+                    onRefresh: _fetchDashboardData,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // --- ROW 1: REPORTS ---
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: _buildCard(
+                                  title: "REPORTS",
+                                  icon: Icons.warning_amber_rounded,
+                                  child: Column(
+                                    children: [
+                                      _buildStatRow(
+                                        "SUBMITTED",
+                                        "${rData['submitted'] ?? 0}",
+                                        Colors.blue,
+                                      ),
+                                      _buildStatRow(
+                                        "IN PROGRESS",
+                                        "${rData['inProgress'] ?? 0}",
+                                        Colors.yellow,
+                                      ),
+                                      _buildStatRow(
+                                        "COMPLETED",
+                                        "${rData['completed'] ?? 0}",
+                                        Colors.green,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              flex: 6,
-                              child: _buildCard(
-                                title: "REPORTS CHART",
-                                child: Column(
-                                  children: [
-                                    _buildHorizontalBar("Submitted", 0.8, Colors.blue),
-                                    _buildHorizontalBar("In Progress", 0.4, Colors.yellow),
-                                    _buildHorizontalBar("Completed", 0.6, Colors.green),
-                                  ],
+                              const SizedBox(width: 20),
+                              Expanded(
+                                flex: 6,
+                                child: _buildCard(
+                                  title: "REPORTS CHART",
+                                  child: Column(
+                                    children: [
+                                      _buildHorizontalBar(
+                                        "Submitted",
+                                        (rData['submitted'] ?? 0) / reportTotal,
+                                        Colors.blue,
+                                      ),
+                                      _buildHorizontalBar(
+                                        "In Progress",
+                                        (rData['inProgress'] ?? 0) /
+                                            reportTotal,
+                                        Colors.yellow,
+                                      ),
+                                      _buildHorizontalBar(
+                                        "Completed",
+                                        (rData['completed'] ?? 0) / reportTotal,
+                                        Colors.green,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
 
-                        // --- ROW 2: PAYMENTS ---
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 4,
-                              child: _buildCard(
-                                title: "PAYMENTS - (JANUARY)",
-                                icon: Icons.payment,
-                                child: Row(
-                                  children: [
-                                    Expanded(child: _buildPaymentStatBox("WATERBILL", "400", "200")),
-                                    const SizedBox(width: 10),
-                                    Expanded(child: _buildPaymentStatBox("MONTHLY DUES", "400", "200")),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              flex: 3,
-                              child: _buildCard(
-                                title: "WATERBILL CHART",
-                                child: _buildPieChartMock(Colors.redAccent, Colors.blue),
-                              ),
-                            ),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              flex: 3,
-                              child: _buildCard(
-                                title: "MONTHLY DUES CHART",
-                                child: _buildPieChartMock(Colors.redAccent, Colors.blue),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-
-                        // --- ROW 3: HOMEOWNERS ---
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 4,
-                              child: _buildCard(
-                                title: "HOMEOWNERS",
-                                icon: Icons.group,
-                                child: Column(
-                                  children: [
-                                    _buildStatRow("TOTAL RESIDENTS", "525", Colors.blue),
-                                    _buildStatRow("TOTAL HOUSEHOLD", "600", Colors.green),
-                                    _buildStatRow("OCCUPIED HOUSEHOLD", "511", Colors.red),
-                                    _buildStatRow("VACANT HOUSEHOLD", "89", Colors.yellow),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              flex: 6,
-                              child: _buildCard(
-                                title: "HOMEOWNERS CHART",
-                                child: SizedBox(
-                                  height: 150,
+                          // --- ROW 2: PAYMENTS ---
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: _buildCard(
+                                  title: "PAYMENTS - (CURRENT)",
+                                  icon: Icons.payment,
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      _buildVerticalBar(0.7, Colors.blue),
-                                      _buildVerticalBar(0.9, Colors.green),
-                                      _buildVerticalBar(0.8, Colors.red),
-                                      _buildVerticalBar(0.2, Colors.yellow),
+                                      Expanded(
+                                        child: _buildPaymentStatBox(
+                                          "WATERBILL",
+                                          "${pData['waterPaid'] ?? 0}",
+                                          "${pData['waterUnpaid'] ?? 0}",
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _buildPaymentStatBox(
+                                          "MONTHLY DUES",
+                                          "${pData['duesPaid'] ?? 0}",
+                                          "${pData['duesUnpaid'] ?? 0}",
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
+                              const SizedBox(width: 20),
+                              Expanded(
+                                flex: 3,
+                                child: _buildCard(
+                                  title: "WATER CHART",
+                                  child: _buildPieChart(
+                                    pData['waterPaid'],
+                                    pData['waterUnpaid'],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 20),
+                              Expanded(
+                                flex: 3,
+                                child: _buildCard(
+                                  title: "DUES CHART",
+                                  child: _buildPieChart(
+                                    pData['duesPaid'],
+                                    pData['duesUnpaid'],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
 
-                        // --- ROW 4: FACILITY BOOKINGS ---
-                        Center(
-                          child: SizedBox(
-                            width: 500,
-                            child: _buildCard(
-                              title: "FACILITY BOOKINGS",
-                              icon: Icons.calendar_month,
-                              child: Column(
-                                children: [
-                                  const Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          // --- ROW 3: HOMEOWNERS ---
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: _buildCard(
+                                  title: "HOMEOWNERS",
+                                  icon: Icons.group,
+                                  child: Column(
                                     children: [
-                                      Text("FACILITY", style: TextStyle(fontWeight: FontWeight.bold)),
-                                      Text("RESERVATIONS", style: TextStyle(fontWeight: FontWeight.bold)),
+                                      _buildStatRow(
+                                        "TOTAL RESIDENTS",
+                                        "${hData['total'] ?? 0}",
+                                        Colors.blue,
+                                      ),
+                                      _buildStatRow(
+                                        "TOTAL HOUSEHOLD",
+                                        "${hData['totalLots'] ?? 600}",
+                                        Colors.green,
+                                      ),
+                                      _buildStatRow(
+                                        "OCCUPIED HOUSEHOLD",
+                                        "${hData['occupied'] ?? 0}",
+                                        Colors.red,
+                                      ),
+                                      _buildStatRow(
+                                        "VACANT HOUSEHOLD",
+                                        "${hData['vacant'] ?? 0}",
+                                        Colors.yellow,
+                                      ),
                                     ],
                                   ),
-                                  const Divider(),
-                                  _buildBookingRow(Icons.sports_basketball, "COURT", "5"),
-                                  const SizedBox(height: 10),
-                                  _buildBookingRow(Icons.house, "CLUB HOUSE", "3"),
-                                ],
+                                ),
+                              ),
+                              const SizedBox(width: 20),
+                              Expanded(
+                                flex: 6,
+                                child: _buildCard(
+                                  title: "HOMEOWNERS CHART",
+                                  child: SizedBox(
+                                    height:
+                                        170, // Increased height slightly for top labels
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceEvenly,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        _buildVerticalBar(
+                                          (hData['total'] ?? 0) /
+                                              (hData['totalLots'] ?? 600),
+                                          Colors.blue,
+                                          "${hData['total'] ?? 0}",
+                                        ),
+                                        _buildVerticalBar(
+                                          1.0,
+                                          Colors.green,
+                                          "${hData['totalLots'] ?? 600}",
+                                        ),
+                                        _buildVerticalBar(
+                                          (hData['occupied'] ?? 0) /
+                                              (hData['totalLots'] ?? 600),
+                                          Colors.red,
+                                          "${hData['occupied'] ?? 0}",
+                                        ),
+                                        _buildVerticalBar(
+                                          (hData['vacant'] ?? 0) /
+                                              (hData['totalLots'] ?? 600),
+                                          Colors.yellow,
+                                          "${hData['vacant'] ?? 0}",
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+
+                          // --- ROW 4: FACILITY BOOKINGS ---
+                          Center(
+                            child: SizedBox(
+                              width: 500,
+                              child: _buildCard(
+                                title: "FACILITY BOOKINGS",
+                                icon: Icons.calendar_month,
+                                child: Column(
+                                  children: [
+                                    const Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "FACILITY",
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        Text(
+                                          "RESERVATIONS",
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const Divider(),
+                                    _buildBookingRow(
+                                      Icons.sports_basketball,
+                                      "COURT",
+                                      "${bData['court'] ?? 0}",
+                                    ),
+                                    const SizedBox(height: 10),
+                                    _buildBookingRow(
+                                      Icons.house,
+                                      "CLUB HOUSE",
+                                      "${bData['clubhouse'] ?? 0}",
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 40),
-                      ],
+                          const SizedBox(height: 40),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -182,9 +339,7 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  // =========================================================================
-  // HELPER WIDGETS (Included in this file so you don't need extra files)
-  // =========================================================================
+  // --- UI HELPERS ---
 
   Widget _buildHeader() {
     return Container(
@@ -208,7 +363,10 @@ class DashboardScreen extends StatelessWidget {
               const Icon(Icons.notifications_none, size: 30),
               const SizedBox(width: 20),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(30),
@@ -218,7 +376,13 @@ class DashboardScreen extends StatelessWidget {
                   children: [
                     Icon(Icons.account_circle_outlined, size: 28),
                     SizedBox(width: 8),
-                    Text("ADMIN", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(
+                      "ADMIN",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -229,19 +393,16 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCard({required String title, IconData? icon, required Widget child}) {
+  Widget _buildCard({
+    required String title,
+    IconData? icon,
+    required Widget child,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.black, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 5,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -253,18 +414,22 @@ class DashboardScreen extends StatelessWidget {
             ),
             child: Row(
               children: [
-                if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
+                if (icon != null) ...[
+                  Icon(icon, size: 20),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, fontStyle: FontStyle.italic),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: child,
-          ),
+          Padding(padding: const EdgeInsets.all(16.0), child: child),
         ],
       ),
     );
@@ -277,8 +442,16 @@ class DashboardScreen extends StatelessWidget {
         children: [
           CircleAvatar(backgroundColor: color, radius: 10),
           const SizedBox(width: 12),
-          Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14))),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
         ],
       ),
     );
@@ -290,15 +463,22 @@ class DashboardScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label.toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 4),
           Container(
             height: 24,
             width: double.infinity,
-            decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade400)),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade400),
+            ),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: percentage,
+              widthFactor: (percentage.isNaN || percentage <= 0)
+                  ? 0.05
+                  : percentage.clamp(0.05, 1.0),
               child: Container(color: color),
             ),
           ),
@@ -307,11 +487,34 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildVerticalBar(double heightFactor, Color color) {
+  Widget _buildVerticalBar(
+    double heightFactor,
+    Color color,
+    String labelValue,
+  ) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        Container(width: 45, height: 120 * heightFactor, color: color),
+        Text(
+          labelValue,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          width: 45,
+          height: (120 * heightFactor).clamp(8.0, 120.0),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(4),
+              topRight: Radius.circular(4),
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
         Container(width: 45, height: 2, color: Colors.grey[300]),
       ],
@@ -320,18 +523,25 @@ class DashboardScreen extends StatelessWidget {
 
   Widget _buildPaymentStatBox(String title, String paid, String unpaid) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFF176F63),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         children: [
-          Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 16),
-          _buildWhiteStat("PAID\nHOUSEHOLD:", paid),
+          Text(
+            title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
           const SizedBox(height: 12),
-          _buildWhiteStat("UNPAID\nHOUSEHOLD:", unpaid),
+          _buildWhiteStat("PAID:", paid),
+          const SizedBox(height: 8),
+          _buildWhiteStat("UNPAID:", unpaid),
         ],
       ),
     );
@@ -341,30 +551,81 @@ class DashboardScreen extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildPieChartMock(Color color1, Color color2) {
-    return SizedBox(
-      height: 140,
-      width: 140,
+  Widget _buildPieChart(dynamic paid, dynamic unpaid) {
+    double p = (double.tryParse(paid.toString()) ?? 0);
+    double u = (double.tryParse(unpaid.toString()) ?? 0);
+    double total = p + u;
+
+    if (total == 0) {
+      return Center(
+        child: SizedBox(
+          height: 100,
+          width: 100,
+          child: CircularProgressIndicator(
+            value: 1.0,
+            strokeWidth: 30,
+            color: Colors.grey.shade300,
+          ),
+        ),
+      );
+    }
+
+    double ratio = p / total;
+    int percentage = (ratio * 100).round();
+
+    return Center(
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Container(decoration: BoxDecoration(shape: BoxShape.circle, color: color2)),
-          Align(
-            alignment: Alignment.topLeft,
-            child: Container(
-              height: 70,
-              width: 70,
-              decoration: BoxDecoration(
-                color: color1,
-                borderRadius: const BorderRadius.only(topLeft: Radius.circular(70)),
-              ),
+          SizedBox(
+            height: 110,
+            width: 110,
+            child: CircularProgressIndicator(
+              value: ratio,
+              strokeWidth: 35,
+              backgroundColor: Colors.redAccent,
+              color: Colors.blue,
             ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "$percentage%",
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+              const Text(
+                "PAID",
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -378,8 +639,16 @@ class DashboardScreen extends StatelessWidget {
         children: [
           Icon(icon, size: 24),
           const SizedBox(width: 12),
-          Expanded(child: Text(facility, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-          Text(count, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          Expanded(
+            child: Text(
+              facility,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+          ),
+          Text(
+            count,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
         ],
       ),
     );

@@ -13,6 +13,9 @@ import 'vehicles_screen.dart';
 import 'reports_screen.dart';
 import 'settings_screen.dart';
 
+// ✅ IMPORT THE WRAPPER
+import 'main_wrapper.dart';
+
 void main() {
   runApp(const MyApp());
 }
@@ -30,54 +33,48 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
       ),
 
-      // STARTING SCREEN
       initialRoute: '/login',
 
-      // "NUCLEAR OPTION" FOR ZERO DELAY
       onGenerateRoute: (settings) {
         Widget page;
-
-        // DEBUG: Print the route name to console so you can see what is being called
-        // print("Navigating to: ${settings.name}");
 
         switch (settings.name) {
           case '/login':
             page = const LoginScreen();
             break;
+
           case '/dashboard':
-            page = const DashboardScreen();
+            page = const MainWrapper(child: DashboardScreen());
             break;
           case '/announcements':
-            page = const AnnouncementsScreen();
+            page = const MainWrapper(child: AnnouncementsScreen());
             break;
           case '/payments':
-            page = const PaymentsScreen();
+            page = const MainWrapper(child: PaymentsScreen());
             break;
           case '/facility_booking':
-            page = const FacilityBookingScreen();
+            page = const MainWrapper(child: FacilityBookingScreen());
             break;
           case '/homeowners':
-            page = const HomeownersScreen();
+            page = const MainWrapper(child: HomeownersScreen());
             break;
           case '/accounts':
-            page = const AccountsScreen();
+            page = const MainWrapper(child: AccountsScreen());
             break;
           case '/community':
-            page = const CommunityScreen();
+            page = const MainWrapper(child: CommunityScreen());
             break;
           case '/vehicles':
-            page = const VehiclesScreen();
+            page = const MainWrapper(child: VehiclesScreen());
             break;
           case '/reports':
-            page = const ReportsScreen();
+            page = const MainWrapper(child: ReportsScreen());
             break;
           case '/settings':
-            page = const SettingsScreen();
+            page = const MainWrapper(child: SettingsScreen());
             break;
 
-          // FALLBACK
           default:
-            // If the route is unknown, it goes here.
             page = const LoginScreen();
         }
 
