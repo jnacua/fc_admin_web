@@ -91,11 +91,11 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
   Future<void> _updateStatus(String bookingId, String newStatus) async {
     String? reason;
 
-    // ✅ If status is REJECTED or CANCELLED, ask for a reason
+    // ✅ Redesigned UI Dialog for Reason
     if (newStatus.toUpperCase() == "REJECTED" ||
         newStatus.toUpperCase() == "CANCELLED") {
       reason = await _showReasonDialog(newStatus);
-      if (reason == null) return; // User cancelled the dialog
+      if (reason == null) return;
     }
 
     try {
@@ -112,16 +112,18 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
         },
         body: jsonEncode({
           'status': standardizedStatus,
-          'reason': reason ?? "", // ✅ Send the reason to the backend
+          'reason': reason ?? "",
         }),
       );
 
       if (response.statusCode == 200) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Booking marked as $standardizedStatus")),
+          SnackBar(
+            content: Text("Booking marked as $standardizedStatus"),
+            backgroundColor: const Color(0xFF176F63),
+          ),
         );
-        // ✅ CRITICAL: Refresh the whole list after update
         await _fetchBookings();
       }
     } catch (e) {
@@ -129,40 +131,99 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // ✅ REASON DIALOG POPUP
+  // ✅ BEAUTIFIED REASON DIALOG
   Future<String?> _showReasonDialog(String action) async {
     TextEditingController reasonController = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text("PROVIDE REASON FOR ${action.toUpperCase()}"),
-        content: TextField(
-          controller: reasonController,
-          maxLines: 3,
-          decoration: InputDecoration(
-            hintText: "Enter the reason for the user...",
-            border: OutlineInputBorder(),
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          width: 400,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.red.shade50,
+                    child: Icon(Icons.info_outline, color: Colors.red.shade700),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    "REASON FOR ${action.toUpperCase()}",
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                "Please specify why this reservation is being declined. This message will be sent to the resident.",
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: reasonController,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: "e.g., Facility is under maintenance...",
+                  hintStyle: const TextStyle(fontSize: 13),
+                  filled: true,
+                  fillColor: Colors.grey[100],
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.all(16),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      "CANCEL",
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red.shade700,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      elevation: 0,
+                    ),
+                    onPressed: () {
+                      if (reasonController.text.trim().isEmpty) return;
+                      Navigator.pop(context, reasonController.text);
+                    },
+                    child: const Text(
+                      "CONFIRM",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CANCEL"),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              if (reasonController.text.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Please provide a reason")),
-                );
-                return;
-              }
-              Navigator.pop(context, reasonController.text);
-            },
-            child: const Text("SUBMIT", style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
   }
@@ -342,8 +403,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                                                       (b['userName'] ?? "User")
                                                           .toString()
                                                           .toUpperCase(),
-                                                  address:
-                                                      b['address'] ?? "N/A",
                                                   facility:
                                                       (b['facilityName'] ??
                                                               "N/A")
@@ -458,17 +517,9 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
       child: Row(
         children: const [
           Expanded(
-            flex: 2,
+            flex: 3,
             child: Text(
               "NAME",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              "ADDRESS",
               style: TextStyle(fontWeight: FontWeight.w900),
               textAlign: TextAlign.center,
             ),
@@ -513,7 +564,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
   Widget _buildBookingRow({
     required String id,
     required String name,
-    required String address,
     required String facility,
     required String datetime,
     required String status,
@@ -530,19 +580,11 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
       child: Row(
         children: [
           Expanded(
-            flex: 2,
+            flex: 3,
             child: Text(
               name,
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              address,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
             ),
           ),
           Expanded(
