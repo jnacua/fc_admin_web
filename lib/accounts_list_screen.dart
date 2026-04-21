@@ -539,16 +539,16 @@ class _AccountsListScreenState extends State<AccountsListScreen> {
     );
   }
 
+  // ================= IMPROVED VIEW DIALOG =================
+
   void _showUserDetailDialog(dynamic user) {
     final String? proofPath = user['proofOfResidencyPath'];
     String displayUrl = "";
 
-    // ✅ CLOUDINARY LOGIC: Check if path is a full URL or local path
     if (proofPath != null && proofPath.isNotEmpty) {
       if (proofPath.startsWith('http')) {
-        displayUrl = proofPath; // Full Cloudinary URL
+        displayUrl = proofPath;
       } else {
-        // Old local path fallback
         String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
         String cleanPath = proofPath.startsWith('/')
             ? proofPath.substring(1)
@@ -557,94 +557,205 @@ class _AccountsListScreenState extends State<AccountsListScreen> {
       }
     }
 
-    debugPrint("📸 RESIDENCY PROOF URL: $displayUrl");
-
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: Text("User Details: ${user['name']}"),
-        content: SingleChildScrollView(
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          width: 500,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _infoRow(Icons.home, "Address", user['blockLot'] ?? 'N/A'),
-              _infoRow(Icons.phone, "Contact", user['mobileNumber'] ?? 'N/A'),
-              _infoRow(Icons.email, "Email", user['email'] ?? 'N/A'),
-              _infoRow(Icons.person, "Role", user['role'] ?? 'RESIDENT'),
-              const Divider(),
-              const Text(
-                "Proof of Residency:",
-                style: TextStyle(fontWeight: FontWeight.bold),
+              // Header with Profile Icon
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: const Color(0xFF176F63).withOpacity(0.1),
+                    child: const Icon(
+                      Icons.person,
+                      color: Color(0xFF176F63),
+                      size: 35,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (user['name'] ?? 'N/A').toString().toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          (user['role'] ?? 'RESIDENT').toString(),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+              const Divider(height: 32, thickness: 1.2),
+
+              // Information Grid
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _infoColumn(
+                      Icons.home,
+                      "ADDRESS",
+                      user['blockLot'] ?? 'N/A',
+                    ),
+                  ),
+                  Expanded(
+                    child: _infoColumn(
+                      Icons.phone,
+                      "CONTACT",
+                      user['mobileNumber'] ?? 'N/A',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _infoColumn(Icons.email, "EMAIL ADDRESS", user['email'] ?? 'N/A'),
+
+              const SizedBox(height: 24),
+
+              // Proof of Residency Section
+              const Text(
+                "PROOF OF RESIDENCY",
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                height: 250,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
                 child: displayUrl.isNotEmpty
-                    ? Image.network(
-                        displayUrl,
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) return child;
-                          return const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(20.0),
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          displayUrl,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return const Center(
                               child: CircularProgressIndicator(),
-                            ),
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(20.0),
-                                child: Column(
-                                  children: [
-                                    Icon(
-                                      Icons.broken_image,
-                                      color: Colors.grey,
-                                      size: 40,
-                                    ),
-                                    Text(
-                                      "Unable to load proof image.",
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.grey,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) =>
+                              _imagePlaceholder(
+                                Icons.broken_image,
+                                "Image not found",
                               ),
-                            ),
+                        ),
                       )
-                    : Container(
-                        height: 100,
-                        width: double.infinity,
-                        color: Colors.grey[200],
-                        child: const Center(child: Text("No proof uploaded.")),
+                    : _imagePlaceholder(
+                        Icons.image_not_supported,
+                        "No proof uploaded",
                       ),
+              ),
+              const SizedBox(height: 24),
+
+              // Action Button
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF176F63),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    "CLOSE DETAILS",
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE"),
-          ),
-        ],
       ),
     );
   }
 
-  Widget _infoRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+  Widget _infoColumn(IconData icon, String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 14, color: const Color(0xFF176F63)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: Colors.black87,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _imagePlaceholder(IconData icon, String message) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 18, color: const Color(0xFF176F63)),
-          const SizedBox(width: 8),
-          Text("$label: ", style: const TextStyle(fontWeight: FontWeight.bold)),
-          Expanded(child: Text(value)),
+          Icon(icon, size: 40, color: Colors.grey),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Colors.grey,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ],
       ),
     );

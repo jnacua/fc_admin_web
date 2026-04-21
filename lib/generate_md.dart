@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'services/api_service.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // ✅ Added for dynamic settings
 
 class GenerateMonthlyDueDialog extends StatefulWidget {
   final List<dynamic>
@@ -36,6 +37,24 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
     "November",
     "December",
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchLiveRate(); // ✅ Fetch the amount from Settings on startup
+  }
+
+  // ✅ NEW: Fetch the monthly dues amount from settings
+  Future<void> _fetchLiveRate() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? storedDues = prefs.getString('monthly_dues');
+    if (storedDues != null) {
+      setState(() {
+        amountController.text = storedDues;
+      });
+      debugPrint("📡 Dynamic Monthly Dues Loaded: $storedDues");
+    }
+  }
 
   @override
   void dispose() {
@@ -107,7 +126,18 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 10),
+              // ✅ Dynamic indicator that it reflects Settings
+              const Text(
+                "Note: Amount automatically reflects your Settings preferences.",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF176F63),
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 30),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 child: Column(
@@ -116,7 +146,7 @@ class _GenerateMonthlyDueDialogState extends State<GenerateMonthlyDueDialog> {
                       "MONTHLY DUE AMOUNT:",
                       _buildEditableTextField(
                         controller: amountController,
-                        hint: "₱ 200.00",
+                        hint: "₱ 0.00",
                       ),
                     ),
                     const SizedBox(height: 20),

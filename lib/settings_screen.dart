@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'sidebar.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -20,18 +21,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
         "Empowering our community through seamless digital accessibility and reliable service management.",
   );
 
+  // ✅ New Controllers for Billing Rates
+  final TextEditingController _waterRateController = TextEditingController();
+  final TextEditingController _monthlyDuesController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStoredSettings();
+  }
+
+  // ✅ Load values from SharedPreferences so they persist
+  Future<void> _loadStoredSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _waterRateController.text = prefs.getString('water_rate') ?? "25.00";
+      _monthlyDuesController.text = prefs.getString('monthly_dues') ?? "300.00";
+    });
+  }
+
+  // ✅ Save values so Payment Screen can read them
+  Future<void> _saveSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('water_rate', _waterRateController.text);
+    await prefs.setString('monthly_dues', _monthlyDuesController.text);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Rates and Preferences Published Successfully!"),
+          backgroundColor: Color(0xFF176F63),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _adminNameController.dispose();
     _adminEmailController.dispose();
     _visionController.dispose();
+    _waterRateController.dispose();
+    _monthlyDuesController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white, // Pure white background for website feel
+      backgroundColor: Colors.white,
       body: Row(
         children: [
           const SideNav(activeRoute: '/settings'),
@@ -43,10 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
-                        // --- HERO SECTION ---
                         _buildHeroSection(),
-
-                        // --- CONTENT SECTION ---
                         Container(
                           padding: const EdgeInsets.symmetric(
                             vertical: 60,
@@ -56,7 +91,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // 1. SYSTEM IDENTITY (REPLACING RATES)
+                              // 1. BILLING RATES (NEW SECTION)
+                              _buildWebSectionHeader("COMMUNITY BILLING RATES"),
+                              const SizedBox(height: 10),
+                              const Text(
+                                "These values will automatically calculate totals in the Payments module.",
+                                style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 25),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _buildWebInputField(
+                                      "Water Rate (per m³)",
+                                      _waterRateController,
+                                      Icons.water_drop_outlined,
+                                      prefixText: "₱ ",
+                                    ),
+                                  ),
+                                  const SizedBox(width: 30),
+                                  Expanded(
+                                    child: _buildWebInputField(
+                                      "Fixed Monthly Dues",
+                                      _monthlyDuesController,
+                                      Icons.home_work_outlined,
+                                      prefixText: "₱ ",
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 50),
+                              const Divider(),
+                              const SizedBox(height: 50),
+
+                              // 2. SYSTEM IDENTITY
                               _buildWebSectionHeader("SYSTEM MISSION & VISION"),
                               const SizedBox(height: 20),
                               _buildWebTextArea(
@@ -68,7 +140,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               const Divider(),
                               const SizedBox(height: 50),
 
-                              // 2. ADMINISTRATIVE CONTACTS
+                              // 3. ADMINISTRATIVE CONTACTS
                               _buildWebSectionHeader(
                                 "CONTACT & SUPPORT IDENTITY",
                               ),
@@ -96,30 +168,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                               const SizedBox(height: 80),
 
-                              // 3. FOOTER STYLE SAVE ACTION
+                              // 4. SAVE ACTION
                               Center(
                                 child: Column(
                                   children: [
                                     ElevatedButton(
-                                      onPressed: () {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              "Website Preferences Saved",
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                      onPressed: _saveSettings,
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(
                                           0xFF176F63,
                                         ),
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 60,
-                                          vertical: 22,
+                                          horizontal: 80,
+                                          vertical: 25,
                                         ),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(
@@ -182,7 +244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Container(height: 4, width: 60, color: Colors.white),
           const SizedBox(height: 20),
           Text(
-            "Configure the core identity of the FCAPP Digital Ecosystem.",
+            "Configure billing rates and core identity of the FCAPP Ecosystem.",
             style: TextStyle(
               color: Colors.white.withOpacity(0.8),
               fontSize: 16,
@@ -209,8 +271,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildWebInputField(
     String label,
     TextEditingController controller,
-    IconData icon,
-  ) {
+    IconData icon, {
+    String? prefixText,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -227,6 +290,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: controller,
           decoration: InputDecoration(
             prefixIcon: Icon(icon, size: 20, color: Colors.black54),
+            prefixText: prefixText,
+            prefixStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.black,
+            ),
             enabledBorder: const UnderlineInputBorder(
               borderSide: BorderSide(color: Colors.black12),
             ),
@@ -271,7 +339,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildHeader() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 25),
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
@@ -287,20 +355,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               fontSize: 12,
             ),
           ),
-          Row(
-            children: const [
-              Text(
-                "Home",
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(width: 30),
-              Text(
-                "Support",
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(width: 30),
-              Icon(Icons.logout, size: 18),
-            ],
+          // ✅ Removed Home, Support, and Leave buttons as requested
+          const Text(
+            "SYSTEM SETTINGS",
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 12,
+              color: Color(0xFF176F63),
+            ),
           ),
         ],
       ),

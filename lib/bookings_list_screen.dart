@@ -17,12 +17,33 @@ class BookingsListScreen extends StatefulWidget {
 
 class _BookingsListScreenState extends State<BookingsListScreen> {
   List<dynamic> _bookings = [];
+  List<dynamic> _filteredBookings = []; // ✅ Added for Search
   bool _isLoading = true;
+  final TextEditingController _searchController =
+      TextEditingController(); // ✅ Added Controller
 
   @override
   void initState() {
     super.initState();
     _fetchBookings();
+    _searchController.addListener(_filterSearch); // ✅ Listen for search changes
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  // ✅ New Filter Logic
+  void _filterSearch() {
+    final query = _searchController.text.toLowerCase();
+    setState(() {
+      _filteredBookings = _bookings.where((b) {
+        final name = (b['userName'] ?? "").toString().toLowerCase();
+        return name.contains(query);
+      }).toList();
+    });
   }
 
   // --- 1. FETCH BOOKINGS ---
@@ -56,6 +77,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
           } else {
             _bookings = data;
           }
+          _filteredBookings = List.from(_bookings); // Initialize filtered list
           _isLoading = false;
         });
       }
@@ -67,6 +89,15 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
 
   // --- 2. UPDATE STATUS ---
   Future<void> _updateStatus(String bookingId, String newStatus) async {
+    String? reason;
+
+    // ✅ If status is REJECTED or CANCELLED, ask for a reason
+    if (newStatus.toUpperCase() == "REJECTED" ||
+        newStatus.toUpperCase() == "CANCELLED") {
+      reason = await _showReasonDialog(newStatus);
+      if (reason == null) return; // User cancelled the dialog
+    }
+
     try {
       final prefs = await SharedPreferences.getInstance();
       final token =
@@ -79,7 +110,10 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
         },
-        body: jsonEncode({'status': standardizedStatus}),
+        body: jsonEncode({
+          'status': standardizedStatus,
+          'reason': reason ?? "", // ✅ Send the reason to the backend
+        }),
       );
 
       if (response.statusCode == 200) {
@@ -87,11 +121,50 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Booking marked as $standardizedStatus")),
         );
-        _fetchBookings();
+        // ✅ CRITICAL: Refresh the whole list after update
+        await _fetchBookings();
       }
     } catch (e) {
       debugPrint("Update Error: $e");
     }
+  }
+
+  // ✅ REASON DIALOG POPUP
+  Future<String?> _showReasonDialog(String action) async {
+    TextEditingController reasonController = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text("PROVIDE REASON FOR ${action.toUpperCase()}"),
+        content: TextField(
+          controller: reasonController,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: "Enter the reason for the user...",
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("CANCEL"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              if (reasonController.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Please provide a reason")),
+                );
+                return;
+              }
+              Navigator.pop(context, reasonController.text);
+            },
+            child: const Text("SUBMIT", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   // --- 3. DELETE BOOKING ---
@@ -132,7 +205,8 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
         headers: {'Authorization': 'Bearer $token'},
       );
       if (response.statusCode == 200) {
-        _fetchBookings();
+        // ✅ CRITICAL: Refresh the list
+        await _fetchBookings();
       }
     } catch (e) {
       debugPrint("Delete Error: $e");
@@ -235,44 +309,58 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                           _buildControlsRow(context),
                           _buildTableHeader(),
                           Expanded(
-                            child: _isLoading
-                                ? const Center(
-                                    child: CircularProgressIndicator(
-                                      color: Color(0xFF176F63),
-                                    ),
-                                  )
-                                : _bookings.isEmpty
-                                ? const Center(
-                                    child: Text(
-                                      "NO BOOKINGS FOUND",
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
+                            child: Container(
+                              color: Colors.grey[350],
+                              child: _isLoading
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        color: Color(0xFF176F63),
                                       ),
+                                    )
+                                  : RefreshIndicator(
+                                      onRefresh:
+                                          _fetchBookings, // ✅ Swipe refresh
+                                      child: _filteredBookings.isEmpty
+                                          ? const Center(
+                                              child: Text(
+                                                "NO BOOKINGS FOUND",
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            )
+                                          : ListView.builder(
+                                              padding: const EdgeInsets.all(8),
+                                              itemCount:
+                                                  _filteredBookings.length,
+                                              itemBuilder: (context, index) {
+                                                final b =
+                                                    _filteredBookings[index];
+                                                return _buildBookingRow(
+                                                  id: b['_id'],
+                                                  name:
+                                                      (b['userName'] ?? "User")
+                                                          .toString()
+                                                          .toUpperCase(),
+                                                  address:
+                                                      b['address'] ?? "N/A",
+                                                  facility:
+                                                      (b['facilityName'] ??
+                                                              "N/A")
+                                                          .toString()
+                                                          .toUpperCase(),
+                                                  datetime:
+                                                      "${b['bookingDate'].toString().split('T')[0]}\n${b['timeSlot'] ?? ''}",
+                                                  status: b['status']
+                                                      .toString()
+                                                      .toUpperCase(),
+                                                  proofPath:
+                                                      b['proofOfPayment'],
+                                                );
+                                              },
+                                            ),
                                     ),
-                                  )
-                                : ListView.builder(
-                                    padding: const EdgeInsets.all(8),
-                                    itemCount: _bookings.length,
-                                    itemBuilder: (context, index) {
-                                      final b = _bookings[index];
-                                      return _buildBookingRow(
-                                        id: b['_id'],
-                                        name: (b['userName'] ?? "User")
-                                            .toString()
-                                            .toUpperCase(),
-                                        address: b['address'] ?? "N/A",
-                                        facility: (b['facilityName'] ?? "N/A")
-                                            .toString()
-                                            .toUpperCase(),
-                                        datetime:
-                                            "${b['bookingDate'].toString().split('T')[0]}\n${b['timeSlot'] ?? ''}",
-                                        status: b['status']
-                                            .toString()
-                                            .toUpperCase(),
-                                        proofPath: b['proofOfPayment'],
-                                      );
-                                    },
-                                  ),
+                            ),
                           ),
                         ],
                       ),
@@ -321,7 +409,9 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             width: 200,
             height: 35,
             child: TextField(
+              controller: _searchController, // ✅ Attached Controller
               decoration: InputDecoration(
+                hintText: "By Name",
                 filled: true,
                 fillColor: Colors.grey[200],
                 border: OutlineInputBorder(

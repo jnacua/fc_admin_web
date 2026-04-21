@@ -84,16 +84,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
       }).toList();
     }
 
-    // 2. Archive Toggle Logic (Case-Insensitive Fix)
+    // 2. Archive Toggle Logic
     if (_currentFilter == "REJECTED") {
-      // Show ONLY Rejected/Archived
       results = results
           .where(
             (t) => (t['status'] ?? "").toString().toUpperCase() == "REJECTED",
           )
           .toList();
     } else {
-      // In "ALL" view, HIDE Rejected threads
       results = results
           .where(
             (t) => (t['status'] ?? "").toString().toUpperCase() != "REJECTED",
@@ -121,6 +119,19 @@ class _CommunityScreenState extends State<CommunityScreen> {
     List<dynamic> likes = thread['likes'] ?? [];
     List<dynamic> comments = thread['comments'] ?? [];
 
+    String? imageUrl = thread['image'] ?? thread['imagePath'];
+    String displayUrl = "";
+
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      if (imageUrl.startsWith('http')) {
+        displayUrl = imageUrl;
+      } else {
+        String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
+        displayUrl =
+            '$baseUrl/${imageUrl.startsWith('/') ? imageUrl.substring(1) : imageUrl}';
+      }
+    }
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -136,6 +147,37 @@ class _CommunityScreenState extends State<CommunityScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (displayUrl.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      displayUrl,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Container(
+                          height: 200,
+                          color: Colors.grey[200],
+                          child: const Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        height: 150,
+                        width: double.infinity,
+                        color: Colors.grey[200],
+                        child: const Icon(
+                          Icons.broken_image,
+                          color: Colors.grey,
+                          size: 50,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
                 const Text(
                   "CONTENT:",
                   style: TextStyle(
@@ -147,8 +189,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 const SizedBox(height: 4),
                 Text(thread['content'] ?? "No content provided."),
                 const SizedBox(height: 20),
-
-                // LIKES COUNT
                 Row(
                   children: [
                     const Icon(
@@ -164,8 +204,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ],
                 ),
                 const Divider(height: 30),
-
-                // COMMENTS LIST
                 Text(
                   "COMMENTS (${comments.length}):",
                   style: const TextStyle(
@@ -343,11 +381,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
             _applyFilters();
           }),
           const SizedBox(width: 12),
-
           _buildFilterBtn("ALL", "ALL"),
           const SizedBox(width: 8),
           _buildFilterBtn("ARCHIVED", "REJECTED"),
-
           const SizedBox(width: 20),
           _buildCreateBtn(context),
         ],
@@ -484,7 +520,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       child: Row(
         children: const [
           Expanded(
-            flex: 3,
+            flex: 4,
             child: Text(
               "THREAD TITLE",
               textAlign: TextAlign.center,
@@ -503,14 +539,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
             flex: 2,
             child: Text(
               "DATE",
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              "STATUS",
               textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
             ),
@@ -592,7 +620,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       child: Row(
         children: [
           Expanded(
-            flex: 3,
+            flex: 4,
             child: Text(
               title,
               textAlign: TextAlign.center,
@@ -613,18 +641,6 @@ class _CommunityScreenState extends State<CommunityScreen> {
               date,
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              isArchived ? "ARCHIVED" : "APPROVED",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 13,
-                color: isArchived ? Colors.red : Colors.green,
-              ),
             ),
           ),
           Expanded(

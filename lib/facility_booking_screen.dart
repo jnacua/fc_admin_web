@@ -63,23 +63,30 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
         await showDialog(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text("DELETE FACILITY"),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+            title: const Text(
+              "DELETE FACILITY",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             content: Text(
-              "Are you sure you want to delete '$name' permanently?",
+              "Are you sure you want to delete '$name' permanently? This action cannot be undone.",
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text("CANCEL"),
+                child: const Text(
+                  "CANCEL",
+                  style: TextStyle(color: Colors.grey),
+                ),
               ),
-              TextButton(
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text(
                   "DELETE",
-                  style: TextStyle(
-                    color: Colors.red,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(color: Colors.white),
                 ),
               ),
             ],
@@ -105,15 +112,182 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text("$name deleted successfully")));
         _fetchExtraFacilities(); // Refresh the list
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Error: Could not delete facility")),
-        );
       }
     } catch (e) {
       debugPrint("Delete Error: $e");
     }
+  }
+
+  // --- 3. BEAUTIFIED EDIT FACILITY DIALOG ---
+  Future<void> _showEditRateDialog(dynamic facility) async {
+    final TextEditingController rateController = TextEditingController(
+      text: facility['price'].toString(),
+    );
+    final TextEditingController capacityController = TextEditingController(
+      text: facility['capacity'].toString(),
+    );
+
+    bool? updated = await showDialog<bool>(
+      context: context,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          width: 450,
+          padding: const EdgeInsets.all(32),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0xFF176F63),
+                    child: Icon(Icons.edit, color: Colors.white),
+                  ),
+                  const SizedBox(width: 15),
+                  Text(
+                    "EDIT ${facility['name'].toString().toUpperCase()}",
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Update the pricing and capacity details for this facility.",
+                style: TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+              const Divider(height: 40),
+
+              _buildModernTextField(
+                "Rate per Hour (₱)",
+                rateController,
+                Icons.payments_outlined,
+              ),
+              const SizedBox(height: 20),
+              _buildModernTextField(
+                "Capacity (PAX)",
+                capacityController,
+                Icons.people_outline,
+              ),
+
+              const SizedBox(height: 40),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      "CANCEL",
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 15),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF176F63),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 30,
+                        vertical: 20,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () async {
+                      try {
+                        final prefs = await SharedPreferences.getInstance();
+                        final token =
+                            prefs.getString('auth_token') ??
+                            prefs.getString('jwt_token');
+
+                        final response = await http.patch(
+                          Uri.parse(
+                            '${AppConfig.apiUrl}/facilities/update/${facility['_id']}',
+                          ),
+                          headers: {
+                            'Authorization': 'Bearer $token',
+                            'Content-Type': 'application/json',
+                          },
+                          body: jsonEncode({
+                            "price":
+                                double.tryParse(rateController.text) ??
+                                facility['price'],
+                            "capacity":
+                                int.tryParse(capacityController.text) ??
+                                facility['capacity'],
+                          }),
+                        );
+
+                        if (response.statusCode == 200) {
+                          Navigator.pop(context, true);
+                        }
+                      } catch (e) {
+                        debugPrint("Update Error: $e");
+                      }
+                    },
+                    child: const Text(
+                      "SAVE CHANGES",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (updated == true) {
+      _fetchExtraFacilities();
+    }
+  }
+
+  Widget _buildModernTextField(
+    String label,
+    TextEditingController controller,
+    IconData icon,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
+            color: Colors.black54,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            prefixIcon: Icon(icon, color: const Color(0xFF176F63)),
+            filled: true,
+            fillColor: Colors.grey[100],
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -133,7 +307,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
                     padding: const EdgeInsets.all(20.0),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Colors.grey[300],
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.black, width: 1.5),
                       ),
@@ -165,7 +339,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
                                                   crossAxisCount: 3,
                                                   crossAxisSpacing: 24,
                                                   mainAxisSpacing: 24,
-                                                  childAspectRatio: 0.85,
+                                                  childAspectRatio: 0.82,
                                                 ),
                                             itemCount: _extraFacilities.length,
                                             itemBuilder: (context, index) {
@@ -176,27 +350,27 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
                                                       .toUpperCase() ??
                                                   "N/A";
 
-                                              // Dynamic Colors/Icons based on name
                                               Color cardColor =
-                                                  Colors.blue.shade200;
+                                                  Colors.blue.shade50;
                                               IconData cardIcon =
-                                                  Icons.add_business;
+                                                  Icons.storefront;
 
                                               if (name.contains("COURT")) {
                                                 cardColor =
-                                                    Colors.orange.shade200;
+                                                    Colors.orange.shade50;
                                                 cardIcon =
                                                     Icons.sports_basketball;
                                               } else if (name.contains(
                                                 "CLUBHOUSE",
                                               )) {
                                                 cardColor =
-                                                    Colors.green.shade200;
-                                                cardIcon = Icons.house;
+                                                    Colors.green.shade50;
+                                                cardIcon =
+                                                    Icons.holiday_village;
                                               }
 
                                               return _buildFacilityCard(
-                                                id: f['_id'],
+                                                facility: f,
                                                 imageColor: cardColor,
                                                 imageIcon: cardIcon,
                                                 name: name,
@@ -233,23 +407,21 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
           topLeft: Radius.circular(10),
           topRight: Radius.circular(10),
         ),
-        border: Border(bottom: BorderSide(color: Colors.black, width: 1.5)),
+        border: Border(bottom: BorderSide(color: Colors.black12, width: 1)),
       ),
       child: Row(
         children: [
-          const Text("SEARCH: ", style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(width: 10),
           SizedBox(
             width: 300,
             height: 40,
             child: TextField(
               decoration: InputDecoration(
                 filled: true,
-                fillColor: Colors.grey[300],
-                hintText: "SEARCH",
+                fillColor: Colors.grey[100],
+                hintText: "Search facilities...",
                 prefixIcon: const Icon(Icons.search, size: 20),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide.none,
                 ),
               ),
@@ -276,12 +448,15 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
               );
               if (result == true) _fetchExtraFacilities();
             },
-            icon: const Icon(Icons.add_circle_outline, size: 18),
+            icon: const Icon(Icons.add_circle, size: 18),
             label: const Text("ADD NEW FACILITY"),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.grey[300],
-              foregroundColor: Colors.black,
-              elevation: 0,
+              backgroundColor: const Color(0xFF176F63),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
           ),
         ],
@@ -290,103 +465,112 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
   }
 
   Widget _buildFacilityCard({
-    required String id,
+    required dynamic facility,
     required Color imageColor,
     required IconData imageIcon,
     required String name,
     required String rate,
     required String capacity,
   }) {
+    final String id = facility['_id'];
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF176F63),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.black, width: 1.5),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+        border: Border.all(color: Colors.grey.shade200),
       ),
-      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Header Image Area
           Expanded(
             flex: 4,
-            child: Stack(
-              children: [
-                Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: imageColor,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.black54),
-                  ),
-                  child: Center(
-                    child: Icon(imageIcon, size: 50, color: Colors.black45),
-                  ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: imageColor,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(15),
                 ),
-                Positioned(
-                  top: 5,
-                  right: 5,
-                  child: CircleAvatar(
-                    backgroundColor: Colors.white,
-                    radius: 18,
-                    child: IconButton(
-                      icon: const Icon(
-                        Icons.delete_forever,
-                        color: Colors.red,
-                        size: 20,
-                      ),
-                      onPressed: () => _deleteFacility(id, name),
-                    ),
-                  ),
+              ),
+              child: Center(
+                child: Icon(
+                  imageIcon,
+                  size: 60,
+                  color: const Color(0xFF176F63).withOpacity(0.5),
                 ),
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 12),
+          // Info Area
           Expanded(
-            flex: 5,
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(4),
-              ),
+            flex: 6,
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildInfoText("NAME:", name),
-                      const SizedBox(height: 4),
-                      _buildInfoText("RATE / HR:", rate),
-                      const SizedBox(height: 4),
-                      _buildInfoText("CAPACITY:", capacity),
-                    ],
-                  ),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 35,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              BookingsListScreen(selectedFacility: name),
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF176F63),
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text(
-                        "VIEW BOOKINGS",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  _cardInfoRow(Icons.payments_outlined, "Rate:", rate),
+                  const SizedBox(height: 5),
+                  _cardInfoRow(Icons.group_outlined, "Capacity:", capacity),
+                  const Spacer(),
+                  const Divider(),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // VIEW BOOKINGS BUTTON
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                BookingsListScreen(selectedFacility: name),
+                          ),
+                        ),
+                        child: const Text(
+                          "VIEW BOOKINGS",
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF176F63),
+                          ),
+                        ),
+                      ),
+                      // ACTION ICONS
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(
+                              Icons.edit_note,
+                              color: Colors.blue,
+                            ),
+                            tooltip: "Edit details",
+                            onPressed: () => _showEditRateDialog(facility),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
+                            tooltip: "Delete facility",
+                            onPressed: () => _deleteFacility(id, name),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -397,21 +581,24 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
     );
   }
 
-  Widget _buildInfoText(String label, String value) {
-    return RichText(
-      text: TextSpan(
-        style: const TextStyle(color: Colors.black, fontSize: 12),
-        children: [
-          TextSpan(
-            text: "$label ",
-            style: const TextStyle(fontWeight: FontWeight.bold),
+  Widget _cardInfoRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: Colors.grey),
+        const SizedBox(width: 8),
+        Text(
+          "$label ",
+          style: const TextStyle(
+            color: Colors.grey,
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
           ),
-          TextSpan(
-            text: value,
-            style: const TextStyle(fontWeight: FontWeight.w900),
-          ),
-        ],
-      ),
+        ),
+        Text(
+          value,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+        ),
+      ],
     );
   }
 
@@ -424,15 +611,18 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
         children: [
           Row(
             children: const [
-              Icon(Icons.event_available, size: 38),
+              Icon(Icons.villa_outlined, size: 38, color: Color(0xFF176F63)),
               SizedBox(width: 12),
               Text(
-                "FACILITY BOOKING",
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+                "FACILITY MANAGEMENT",
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
               ),
             ],
           ),
-          const Icon(Icons.account_circle_outlined, size: 35),
+          const CircleAvatar(
+            backgroundColor: Color(0xFF176F63),
+            child: Icon(Icons.person, color: Colors.white),
+          ),
         ],
       ),
     );
@@ -444,15 +634,16 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
-        borderRadius: BorderRadius.circular(4),
+        color: isActive ? const Color(0xFF176F63) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: isActive ? null : Border.all(color: Colors.grey.shade300),
       ),
       child: Text(
         label,
         style: TextStyle(
           color: isActive ? Colors.white : Colors.grey[600],
           fontWeight: FontWeight.w900,
-          fontSize: 14,
+          fontSize: 13,
         ),
       ),
     );

@@ -23,6 +23,10 @@ dependencies:
   socket_io_client: ^3.1.4
   url_launcher: ^6.3.2
 
+  # ✅ ADDED FOR PRINT REPORTS
+  pdf: ^3.10.7
+  printing: ^5.11.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

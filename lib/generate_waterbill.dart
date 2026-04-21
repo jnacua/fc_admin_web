@@ -2,15 +2,16 @@ import 'package:flutter/material.dart';
 import 'services/api_service.dart';
 import 'waterbill_receipt.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // ✅ Added for dynamic settings
 
 class GenerateWaterBillDialog extends StatefulWidget {
   final List<dynamic> residents;
-  final double waterRate; // ✅ NEW: Accepts the rate from the main screen
+  final double waterRate; // This acts as a fallback/initial value
 
   const GenerateWaterBillDialog({
     super.key,
     required this.residents,
-    required this.waterRate, // ✅ Required in constructor
+    required this.waterRate,
   });
 
   @override
@@ -24,6 +25,7 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
   final TextEditingController _dueDateController = TextEditingController();
 
   String selectedMonth = "JANUARY";
+  double _liveWaterRate = 0.0; // ✅ Internal variable to hold the dynamic price
 
   final List<String> months = [
     "JANUARY",
@@ -47,10 +49,24 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
   @override
   void initState() {
     super.initState();
+    _liveWaterRate = widget.waterRate; // Set initial value from widget
+    _fetchLiveRate(); // ✅ Fetch the actual value from Settings/Storage
     filteredResidents = widget.residents.where((user) {
       final name = user['name']?.toString() ?? '';
       return name.isNotEmpty;
     }).toList();
+  }
+
+  // ✅ NEW: Fetch whatever amount is on the settings water bill price
+  Future<void> _fetchLiveRate() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? storedRate = prefs.getString('water_rate');
+    if (storedRate != null) {
+      setState(() {
+        _liveWaterRate = double.tryParse(storedRate) ?? widget.waterRate;
+      });
+      debugPrint("📡 Dynamic Water Rate Loaded: $_liveWaterRate");
+    }
   }
 
   Future<void> _selectDate(BuildContext context) async {
@@ -100,7 +116,7 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
     double curr = double.tryParse(_currReadingController.text) ?? 0;
     double consumption = curr - prev;
 
-    // ✅ Calculation now uses widget.waterRate instead of hardcoded 25.0
+    // ✅ Calculation now uses _liveWaterRate from Settings
     final billData = {
       "userId": selectedUserId,
       "userName": selectedResident['name'],
@@ -108,8 +124,8 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
       "month": selectedMonth,
       "prevReading": prev,
       "currReading": curr,
-      "ratePerCubic": widget.waterRate, // ✅ Dynamic Rate
-      "amount": consumption * widget.waterRate, // ✅ Dynamic Calculation
+      "ratePerCubic": _liveWaterRate, // ✅ Dynamic Rate reflecting Settings
+      "amount": consumption * _liveWaterRate, // ✅ Total based on Settings price
       "status": "UNPAID",
       "dueDate": _dueDateController.text.isEmpty
           ? DateTime.now().add(const Duration(days: 15)).toIso8601String()
@@ -155,12 +171,12 @@ class _GenerateWaterBillDialogState extends State<GenerateWaterBillDialog> {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 8),
-              // ✅ Visual indicator of the rate being used
+              // ✅ Dynamic visual indicator of the rate from Settings
               Text(
-                "CURRENT RATE: ₱ ${widget.waterRate.toStringAsFixed(2)} / m³",
+                "CURRENT SETTINGS RATE: ₱ ${_liveWaterRate.toStringAsFixed(2)} / m³",
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  color: Colors.blue,
+                  color: Color(0xFF176F63),
                   fontWeight: FontWeight.bold,
                 ),
               ),

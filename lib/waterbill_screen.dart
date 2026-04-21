@@ -26,9 +26,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   String currentMonthFilter = "ALL MONTHS";
 
   final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _rateController = TextEditingController(
-    text: "25.00",
-  );
 
   final List<String> months = [
     "ALL MONTHS",
@@ -154,8 +151,7 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                                   ),
                                 ),
                                 const Spacer(),
-                                _buildRateInput(),
-                                const SizedBox(width: 10),
+                                // ✅ Removed Rate Input as it is now in Settings
                                 _buildGenerateWaterBtn(),
                               ],
                             ),
@@ -255,29 +251,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
           prefixIcon: Icon(Icons.search, size: 18),
           border: InputBorder.none,
         ),
-      ),
-    ),
-  );
-
-  Widget _buildRateInput() => Container(
-    width: 110,
-    height: 40,
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: const Color(0xFF176F63), width: 1.5),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: TextField(
-      controller: _rateController,
-      keyboardType: TextInputType.number,
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-      decoration: const InputDecoration(
-        prefixText: "₱",
-        suffixText: "/m³",
-        border: InputBorder.none,
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(vertical: 10),
       ),
     ),
   );
@@ -585,7 +558,6 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                   );
                 }),
                 const SizedBox(height: 2),
-                // ✅ Functional ARCHIVE Button with Confirmation
                 if (isPaid)
                   _buildActionBtn("ARCHIVE", () {
                     showDialog(
@@ -663,12 +635,14 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
     onPressed: () async {
       final residentsList = await ApiService.fetchAllUsers();
       if (!mounted) return;
-      final double currentRate = double.tryParse(_rateController.text) ?? 25.0;
+
+      // ✅ Now simply opens the dialog without passing a static rate.
+      // The Dialog itself will fetch the live rate from SharedPreferences.
       final result = await showDialog(
         context: context,
         builder: (context) => GenerateWaterBillDialog(
           residents: residentsList,
-          waterRate: currentRate,
+          waterRate: 25.0, // Default fallback if storage is empty
         ),
       );
       if (result == true) _loadData();

@@ -315,17 +315,16 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
   }
 
+  // ================= IMPROVED VIEW PROOF DIALOG =================
   Future<void> _showProofDialog(String userId) async {
     final user = allUsers.firstWhere((u) => u['_id'] == userId);
     final String? proofPath = user['proofOfResidencyPath'];
     String displayUrl = "";
 
-    // ✅ CLOUDINARY LOGIC: Check if path is a full URL or local path
     if (proofPath != null && proofPath.isNotEmpty) {
       if (proofPath.startsWith('http')) {
         displayUrl = proofPath; // Full Cloudinary URL
       } else {
-        // Old local path fallback
         String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
         String cleanPath = proofPath.startsWith('/')
             ? proofPath.substring(1)
@@ -334,43 +333,183 @@ class _AccountsScreenState extends State<AccountsScreen> {
       }
     }
 
-    debugPrint("📸 RESIDENCY PROOF URL: $displayUrl");
-
     await showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text("Proof of Residency: ${user['name']}"),
-        content: SizedBox(
-          width: 500,
-          height: 400,
-          child: displayUrl.isNotEmpty
-              ? Image.network(
-                  displayUrl,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return const Center(child: CircularProgressIndicator());
-                  },
-                  errorBuilder: (context, error, stackTrace) => Center(
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          width: 550,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // --- Header ---
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: const Color(0xFF176F63).withOpacity(0.1),
+                    child: const Icon(
+                      Icons.assignment_ind,
+                      color: Color(0xFF176F63),
+                      size: 30,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.broken_image, size: 50, color: Colors.grey),
-                        SizedBox(height: 10),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          "COULD NOT LOAD IMAGE",
-                          style: TextStyle(color: Colors.grey),
+                          (user['name'] ?? 'N/A').toString().toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          "Resident Verification",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade600,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                )
-              : const Center(child: Text("No image proof uploaded.")),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const Divider(height: 32),
+
+              // --- Info Grid ---
+              Row(
+                children: [
+                  _infoTile(Icons.home, "BLOCK/LOT", user['blockLot'] ?? "N/A"),
+                  const SizedBox(width: 40),
+                  _infoTile(
+                    Icons.phone,
+                    "CONTACT",
+                    user['mobileNumber'] ?? "N/A",
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _infoTile(Icons.email, "EMAIL ADDRESS", user['email'] ?? "N/A"),
+
+              const SizedBox(height: 24),
+
+              // --- Image Section ---
+              const Text(
+                "SUBMITTED PROOF OF RESIDENCY",
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.2,
+                  color: Colors.black54,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                height: 300,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: displayUrl.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          displayUrl,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) =>
+                              _errorPlaceholder(),
+                        ),
+                      )
+                    : const Center(child: Text("No proof uploaded.")),
+              ),
+              const SizedBox(height: 24),
+
+              // --- Footer Action ---
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF176F63),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text(
+                    "CLOSE VIEW",
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE"),
+      ),
+    );
+  }
+
+  Widget _infoTile(IconData icon, String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 14, color: const Color(0xFF176F63)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+        ),
+      ],
+    );
+  }
+
+  Widget _errorPlaceholder() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: const [
+          Icon(Icons.broken_image, size: 40, color: Colors.grey),
+          SizedBox(height: 8),
+          Text(
+            "Could not load image",
+            style: TextStyle(fontSize: 11, color: Colors.grey),
           ),
         ],
       ),
@@ -452,15 +591,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
               _buildTopTab("ACCOUNT APPROVAL", isActive: true),
               const SizedBox(width: 10),
               GestureDetector(
-                onTap: () =>
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const AccountsListScreen(),
-                      ),
-                    ).then(
-                      (_) => _fetchUsersFromDB(),
-                    ), // ✅ Refresh if returning from list
+                onTap: () => Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const AccountsListScreen(),
+                  ),
+                ).then((_) => _fetchUsersFromDB()),
                 child: _buildTopTab("ACCOUNTS", isActive: false),
               ),
             ],

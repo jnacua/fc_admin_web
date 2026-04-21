@@ -5,6 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'sidebar.dart';
 import 'config.dart';
 
+// ✅ PDF & Printing Imports
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+
 // DATA MODEL expanded to handle Incidents, Audit Logs, and Panic Alerts
 class Report {
   final String id;
@@ -43,10 +48,20 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<Report> allReports = [];
   bool _isLoading = true;
 
+  // ✅ Search Controller
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = "";
+
   @override
   void initState() {
     super.initState();
     _fetchAllData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   // --- 1. FETCH INCIDENTS, AUDIT TRAIL, AND PANIC ALERTS ---
@@ -99,7 +114,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   .trim(),
               description: json['description'] ?? '',
               location: json['location'] ?? 'N/A',
-              // ✅ FOR CLOUDINARY: We take the incidentPhoto URL directly
               image: json['incidentPhoto'],
             );
           }),
@@ -178,7 +192,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  // --- 2. UPDATE INCIDENT STATUS (DONE BUTTON) ---
+  // --- 2. UPDATE INCIDENT STATUS ---
   Future<void> _updateStatus(String id, String newStatus) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -203,15 +217,153 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  // --- 3. SHOW DETAILS DIALOG ---
+  // --- 3. BULK PRINT SUMMARY LOGIC ---
+  Future<void> _printSummaryReport(String moduleName) async {
+    final pdf = pw.Document();
+
+    final List<Report> reportList = allReports
+        .where((r) => moduleName == "ALL" ? true : r.module == moduleName)
+        .toList();
+
+    if (reportList.isEmpty) return;
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        build: (pw.Context context) {
+          return [
+            pw.Header(
+              level: 0,
+              child: pw.Text(
+                "FIESTA CASITAS - ${moduleName.toUpperCase()} SUMMARY REPORT",
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+            pw.SizedBox(height: 10),
+            pw.Text(
+              "Generated on: ${DateTime.now().toString().substring(0, 16)}",
+            ),
+            pw.Text("Total Records: ${reportList.length}"),
+            pw.SizedBox(height: 20),
+            pw.TableHelper.fromTextArray(
+              headers: ['TITLE', 'USER', 'DATE', 'STATUS', 'LOCATION'],
+              data: reportList
+                  .map(
+                    (r) => [r.title, r.reporter, r.date, r.status, r.location],
+                  )
+                  .toList(),
+              headerStyle: pw.TextStyle(
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+              ),
+              headerDecoration: const pw.BoxDecoration(color: PdfColors.teal),
+              cellAlignment: pw.Alignment.center,
+              cellStyle: const pw.TextStyle(fontSize: 10),
+            ),
+          ];
+        },
+      ),
+    );
+
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+    );
+  }
+
+  // --- 4. PRINT SINGLE REPORT LOGIC ---
+  Future<void> _printSingleReport(Report report) async {
+    final pdf = pw.Document();
+
+    pw.MemoryImage? imageProvider;
+    if (report.image != null && report.image!.isNotEmpty) {
+      try {
+        final imgUrl = report.image!.startsWith('http')
+            ? report.image!
+            : '${AppConfig.baseUrl}/${report.image}';
+        final response = await http.get(Uri.parse(imgUrl));
+        if (response.statusCode == 200) {
+          imageProvider = pw.MemoryImage(response.bodyBytes);
+        }
+      } catch (e) {
+        debugPrint("Error loading image for PDF: $e");
+      }
+    }
+
+    pdf.addPage(
+      pw.Page(
+        build: (pw.Context context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Header(
+                level: 0,
+                child: pw.Text(
+                  "FIESTA CASITAS - OFFICIAL REPORT",
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                ),
+              ),
+              pw.SizedBox(height: 20),
+              pw.Text("Module: ${report.module}"),
+              pw.Text("Title: ${report.title}"),
+              pw.Text("Reporter: ${report.reporter}"),
+              pw.Text("Date: ${report.date}"),
+              pw.Text("Location: ${report.location}"),
+              pw.Text("Status: ${report.status}"),
+              pw.Divider(),
+              pw.Text(
+                "Description:",
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              ),
+              pw.Text(report.description),
+              pw.SizedBox(height: 20),
+              if (imageProvider != null)
+                pw.Column(
+                  children: [
+                    pw.Text(
+                      "Attached Proof:",
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.SizedBox(height: 10),
+                    pw.Image(imageProvider, height: 300),
+                  ],
+                ),
+              pw.Spacer(),
+              pw.Align(
+                alignment: pw.Alignment.centerRight,
+                child: pw.Text("Generated on: ${DateTime.now().toString()}"),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+    );
+  }
+
+  // --- 5. SHOW DETAILS DIALOG ---
   void _showReportDetails(Report report) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: Text(
-          report.title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              report.title,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            IconButton(
+              icon: const Icon(Icons.print, color: Color(0xFF176F63)),
+              onPressed: () => _printSingleReport(report),
+            ),
+          ],
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -235,9 +387,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Image.network(
-                    // ✅ ONLY INCIDENT USES CLOUDINARY (Full URL from API)
-                    // If the API sends a full URL (http...), we use it directly.
-                    // Otherwise, we fallback to our BaseUrl.
                     report.image!.startsWith('http')
                         ? report.image!
                         : '${AppConfig.baseUrl}/${report.image}',
@@ -254,6 +403,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         ),
         actions: [
+          ElevatedButton.icon(
+            onPressed: () => _printSingleReport(report),
+            icon: const Icon(Icons.print, size: 16),
+            label: const Text("PRINT PDF"),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blueGrey),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text("CLOSE"),
@@ -330,15 +485,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   List<Widget> _buildListContent() {
     final filtered = allReports.where((report) {
+      // ✅ Search logic
+      bool matchesSearch =
+          report.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          report.reporter.toLowerCase().contains(_searchQuery.toLowerCase());
+
       bool matchesModule =
           (activeModule == "ALL") || (report.module == activeModule);
+
       bool matchesStatus = true;
       if (activeStatus != "ALL") {
         matchesStatus =
             report.status.trim().toUpperCase() ==
             activeStatus.trim().toUpperCase();
       }
-      return matchesModule && matchesStatus;
+      return matchesSearch && matchesModule && matchesStatus;
     }).toList();
 
     if (filtered.isEmpty) {
@@ -501,9 +662,28 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ],
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh, size: 30),
-            onPressed: _fetchAllData,
+          Row(
+            children: [
+              if (activeModule != "ALL")
+                ElevatedButton.icon(
+                  onPressed: () => _printSummaryReport(activeModule),
+                  icon: const Icon(Icons.summarize, size: 18),
+                  label: Text("PRINT $activeModule SUMMARY"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF176F63),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 15),
+              IconButton(
+                icon: const Icon(Icons.refresh, size: 30),
+                onPressed: _fetchAllData,
+              ),
+            ],
           ),
         ],
       ),
@@ -518,13 +698,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Row(
             children: [
               const SizedBox(
-                width: 200,
-                height: 35,
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: "SEARCH",
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
+                width: 300,
+                height: 40,
+                child: Center(
+                  child: Text(
+                    "SEARCH FILTERS",
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10,
+                      color: Colors.grey,
+                    ),
                   ),
                 ),
               ),
@@ -541,11 +724,38 @@ class _ReportsScreenState extends State<ReportsScreen> {
           const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(child: _buildStatusTab("ALL")),
-              const SizedBox(width: 10),
-              Expanded(child: _buildStatusTab("PENDING")),
-              const SizedBox(width: 10),
-              Expanded(child: _buildStatusTab("RESOLVED")),
+              // ✅ FIXED SEARCH BAR
+              Expanded(
+                flex: 2,
+                child: SizedBox(
+                  height: 40,
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    decoration: InputDecoration(
+                      hintText: "SEARCH TITLE OR USER...",
+                      prefixIcon: const Icon(Icons.search),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 20),
+
+              // ✅ HIDE PENDING/RESOLVED IF MODULE IS AUDIT
+              if (activeModule != "AUDIT") ...[
+                Expanded(child: _buildStatusTab("ALL")),
+                const SizedBox(width: 10),
+                Expanded(child: _buildStatusTab("PENDING")),
+                const SizedBox(width: 10),
+                Expanded(child: _buildStatusTab("RESOLVED")),
+              ] else
+                const Expanded(flex: 3, child: SizedBox()),
             ],
           ),
         ],
@@ -556,7 +766,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget _buildModuleTab(String label) {
     bool isActive = activeModule == label;
     return InkWell(
-      onTap: () => setState(() => activeModule = label),
+      onTap: () {
+        setState(() {
+          activeModule = label;
+          // ✅ Reset status filter if switched to Audit
+          if (label == "AUDIT") activeStatus = "ALL";
+        });
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
