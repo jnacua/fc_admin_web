@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'; // Required for kIsWeb
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
+import 'dart:convert';
 
 class CreateThreadDialog extends StatefulWidget {
   const CreateThreadDialog({super.key});
@@ -26,6 +27,58 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
   String? _fileName;
   bool _isUploading = false;
 
+  // Topic options
+  final List<String> _topics = [
+    "SPORTS",
+    "GENERAL",
+    "MAINTENANCE",
+    "SECURITY",
+    "EVENT",
+    "ANNOUNCEMENT"
+  ];
+
+  // Audience options
+  final List<String> _audiences = [
+    "ALL RESIDENTS",
+    "OWNERS ONLY",
+    "TENANTS ONLY",
+    "OFFICERS ONLY"
+  ];
+
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      // Get current user info for better audit trail
+      final userName = prefs.getString('user_name') ?? 'Unknown User';
+      final userRole = prefs.getString('user_role') ?? 'RESIDENT';
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+          'userName': userName,
+          'userRole': userRole,
+        }),
+      );
+      debugPrint("✅ Audit logged: $action - $entity");
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
   /// --- PICK FILE (WEB & MOBILE COMPATIBLE) ---
   Future<void> _pickFile() async {
     FilePickerResult? result = await FilePicker.platform.pickFiles(
@@ -34,6 +87,19 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
     );
 
     if (result != null) {
+      // Check file size (5MB limit)
+      if (result.files.first.size > 5 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("File too large! Maximum size is 5MB."),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+
       setState(() {
         _fileName = result.files.single.name;
         if (kIsWeb) {
@@ -53,6 +119,7 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Please fill in Title, Message, and select a Topic"),
+          backgroundColor: Colors.orange,
         ),
       );
       return;
@@ -79,11 +146,16 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
         'Accept': 'application/json',
       });
 
+      final String title = _titleController.text;
+      final String content = _contentController.text;
+      final String topic = selectedTopic!;
+      final String audience = selectedAudience;
+
       // --- ADD TEXT FIELDS ---
-      request.fields['title'] = _titleController.text;
-      request.fields['content'] = _contentController.text;
-      request.fields['topic'] = selectedTopic!;
-      request.fields['audience'] = selectedAudience;
+      request.fields['title'] = title;
+      request.fields['content'] = content;
+      request.fields['topic'] = topic;
+      request.fields['audience'] = audience;
       request.fields['postType'] = 'THREAD';
 
       // --- ATTACH FILE (Using 'image' key to match Cloudinary Backend) ---
@@ -106,11 +178,39 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
       }
 
       var streamedResponse = await request.send().timeout(
-        const Duration(seconds: 60),
-      );
+            const Duration(seconds: 60),
+          );
       var response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 201 || response.statusCode == 200) {
+        // Parse response to get created thread ID
+        Map<String, dynamic> responseData = {};
+        try {
+          responseData = jsonDecode(response.body);
+        } catch (e) {
+          debugPrint("Could not parse response body: $e");
+        }
+
+        final String threadId = responseData['_id'] ?? responseData['id'] ?? '';
+
+        // ✅ DETAILED AUDIT LOG
+        final String details = '''
+Created forum thread:
+  • Title: "$title"
+  • Topic: $topic
+  • Audience: $audience
+  • Content length: ${content.length} characters
+  ${_fileName != null ? '• Has attachment: $_fileName' : '• No attachment'}
+''';
+
+        await _logAudit(
+          'CREATE', // Using CREATE action from your schema
+          'FORUM_THREAD', // Entity type - make sure this is in your schema enum
+          details,
+          entityId: threadId,
+          entityName: title,
+        );
+
         if (mounted) {
           Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -122,22 +222,48 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
         }
       } else {
         debugPrint("Server Error (${response.statusCode}): ${response.body}");
+
+        // Log failure audit
+        await _logAudit(
+          'CREATE',
+          'FORUM_THREAD',
+          "Failed to create forum thread: ${response.statusCode} - ${response.body}",
+          entityName: _titleController.text,
+        );
+
         throw Exception("Server Error: ${response.statusCode}");
       }
     } catch (e) {
       debugPrint("Submit Error: $e");
+
+      // Log error audit
+      await _logAudit(
+        'CREATE',
+        'FORUM_THREAD',
+        "Error creating forum thread: ${e.toString()}",
+        entityName: _titleController.text,
+      );
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               "Error: ${e.toString().replaceAll('Exception: ', '')}",
             ),
+            backgroundColor: Colors.red,
           ),
         );
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _contentController.dispose();
+    super.dispose();
   }
 
   @override
@@ -160,6 +286,15 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
                   fontSize: 24,
                   fontWeight: FontWeight.w900,
                   color: Color(0xFF176F63),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                "Share your thoughts with the community",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
                 ),
               ),
               const SizedBox(height: 30),
@@ -208,14 +343,35 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
                 children: [
                   if (_fileName != null)
                     Expanded(
-                      child: Text(
-                        "File: $_fileName",
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: Colors.green,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.attach_file,
+                              size: 16, color: Colors.green),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              _fileName!,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Colors.green,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () {
+                              setState(() {
+                                _fileName = null;
+                                _selectedFile = null;
+                                _webFileBytes = null;
+                              });
+                            },
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                        ],
                       ),
                     )
                   else
@@ -278,9 +434,9 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
   // --- UI COMPONENTS ---
 
   Widget _buildLabel(String text) => Text(
-    text,
-    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
-  );
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+      );
 
   Widget _buildInputBox({
     required String hint,
@@ -329,19 +485,17 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
           ),
           isExpanded: true,
           icon: const Icon(Icons.keyboard_arrow_down, color: Colors.black54),
-          items: ["SPORTS", "GENERAL", "MAINTENANCE", "SECURITY", "EVENT"]
-              .map(
-                (topic) => DropdownMenuItem(
-                  value: topic,
-                  child: Text(
-                    topic,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+          items: _topics
+              .map((topic) => DropdownMenuItem(
+                    value: topic,
+                    child: Text(
+                      topic,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                ),
-              )
+                  ))
               .toList(),
           onChanged: (val) => setState(() => selectedTopic = val),
         ),
@@ -362,21 +516,18 @@ class _CreateThreadDialogState extends State<CreateThreadDialog> {
           value: selectedAudience,
           isExpanded: true,
           icon: const Icon(Icons.keyboard_arrow_down, color: Colors.black54),
-          items:
-              ["ALL RESIDENTS", "OWNERS ONLY", "TENANTS ONLY", "OFFICERS ONLY"]
-                  .map(
-                    (audience) => DropdownMenuItem(
-                      value: audience,
-                      child: Text(
-                        audience,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
+          items: _audiences
+              .map((audience) => DropdownMenuItem(
+                    value: audience,
+                    child: Text(
+                      audience,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  )
-                  .toList(),
+                  ))
+              .toList(),
           onChanged: (val) => setState(() => selectedAudience = val!),
         ),
       ),

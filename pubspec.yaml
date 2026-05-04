@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.10.0 <4.0.0'
+  sdk: '>=3.0.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -22,10 +22,16 @@ dependencies:
   file_picker: ^10.3.10
   socket_io_client: ^3.1.4
   url_launcher: ^6.3.2
+  cached_network_image: ^3.3.0
+  photo_view: ^0.14.0
+  flutter_cache_manager: ^3.3.0
 
   # ✅ ADDED FOR PRINT REPORTS
   pdf: ^3.10.7
   printing: ^5.11.1
+  
+  # ✅ ADDED FOR IMAGE PICKER (Facility Images)
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:

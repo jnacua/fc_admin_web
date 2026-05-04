@@ -18,6 +18,66 @@ class MainWrapper extends StatefulWidget {
 class _MainWrapperState extends State<MainWrapper> {
   late IO.Socket socket;
 
+  // Map to store emergency type icons and colors
+  final Map<String, Map<String, dynamic>> _emergencyConfigs = {
+    "Medical Emergency": {"icon": Icons.local_hospital, "color": Colors.red},
+    "Fire Emergency": {"icon": Icons.fire_extinguisher, "color": Colors.orange},
+    "Security Threat": {"icon": Icons.security, "color": Colors.red},
+    "Accident": {"icon": Icons.car_crash, "color": Colors.orange},
+    "Natural Disaster": {"icon": Icons.tornado, "color": Colors.blue},
+    "Heart Attack": {"icon": Icons.favorite, "color": Colors.red},
+    "Stroke": {"icon": Icons.bloodtype, "color": Colors.red},
+    "Difficulty Breathing": {"icon": Icons.air, "color": Colors.blue},
+    "Severe Bleeding": {"icon": Icons.bloodtype, "color": Colors.red},
+    "Unconscious Person": {"icon": Icons.person_off, "color": Colors.red},
+    "Seizure": {"icon": Icons.broken_image, "color": Colors.red},
+    "Choking": {"icon": Icons.restaurant, "color": Colors.orange},
+    "Drowning": {"icon": Icons.water, "color": Colors.blue},
+    "Electric Shock": {"icon": Icons.flash_on, "color": Colors.red},
+    "Carbon Monoxide Poisoning": {
+      "icon": Icons.smoke_free,
+      "color": Colors.grey
+    },
+    "Assault": {"icon": Icons.sports_mma, "color": Colors.red},
+    "Theft / Robbery": {"icon": Icons.lock, "color": Colors.red},
+    "Active Shooter": {"icon": Icons.warning, "color": Colors.red},
+    "Suspicious Person": {"icon": Icons.person_search, "color": Colors.orange},
+    "Vandalism": {"icon": Icons.broken_image, "color": Colors.orange},
+    "Structure Fire": {
+      "icon": Icons.local_fire_department,
+      "color": Colors.red
+    },
+    "Wildfire": {"icon": Icons.forest, "color": Colors.orange},
+    "Gas Leak": {"icon": Icons.science, "color": Colors.orange},
+    "Flooding": {"icon": Icons.water_damage, "color": Colors.blue},
+    "Earthquake": {"icon": Icons.terrain, "color": Colors.orange},
+    "Typhoon / Storm": {"icon": Icons.cloud, "color": Colors.blue},
+    "Landslide": {"icon": Icons.landscape, "color": Colors.brown},
+    "Power Outage": {"icon": Icons.electric_bolt, "color": Colors.grey},
+    "Domestic Disturbance": {"icon": Icons.home_work, "color": Colors.orange},
+    "Child in Danger": {"icon": Icons.child_care, "color": Colors.red},
+    "Elderly Fall": {"icon": Icons.elderly, "color": Colors.orange},
+    "Missing Person": {"icon": Icons.person_search, "color": Colors.orange},
+    "Suicide Threat": {"icon": Icons.help_outline, "color": Colors.red},
+  };
+
+  IconData _getEmergencyIcon(String emergencyType) {
+    final config = _emergencyConfigs[emergencyType];
+    return config?["icon"] ?? Icons.warning;
+  }
+
+  Color _getEmergencyColor(String emergencyType) {
+    final config = _emergencyConfigs[emergencyType];
+    return config?["color"] ?? Colors.red;
+  }
+
+  String _getEmergencyDisplayName(String emergencyType) {
+    if (emergencyType == "Emergency Alert" || emergencyType.isEmpty) {
+      return "⚠️ UNKNOWN ALERT";
+    }
+    return emergencyType.toUpperCase();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -27,7 +87,6 @@ class _MainWrapperState extends State<MainWrapper> {
   Future<void> _initSocket() async {
     debugPrint('⏳ WAKING UP SERVER AT: ${AppConfig.baseUrl}');
 
-    // ✅ HTTP Wake-up call for Render Free Tier to minimize timeouts
     try {
       await http
           .get(Uri.parse(AppConfig.baseUrl))
@@ -54,7 +113,6 @@ class _MainWrapperState extends State<MainWrapper> {
       (data) => debugPrint('❌ [ERROR] SOCKET CONNECTION FAILED: $data'),
     );
 
-    // ✅ Standard way to listen for timeout events in this library
     socket.on('connect_timeout', (data) => debugPrint('⌛ [TIMEOUT]: $data'));
 
     socket.on('error', (data) => debugPrint('⚠️ [SOCKET ERROR]: $data'));
@@ -65,7 +123,19 @@ class _MainWrapperState extends State<MainWrapper> {
 
     socket.on('new-panic-alert', (data) {
       debugPrint('🚨 NEW PANIC ALERT RECEIVED: $data');
-      _showPanicPopup(data);
+      debugPrint('📦 Data keys: ${data.keys}');
+
+      final String? emergencyType = data['emergencyType'] ??
+          data['emergency_type'] ??
+          data['type'] ??
+          'Emergency Alert';
+
+      debugPrint('🚨 Emergency type extracted: $emergencyType');
+
+      Map<String, dynamic> enrichedData = Map.from(data);
+      enrichedData['emergencyType'] = emergencyType;
+
+      _showPanicPopup(enrichedData);
     });
   }
 
@@ -81,11 +151,6 @@ class _MainWrapperState extends State<MainWrapper> {
   }
 
   void _showPanicPopup(Map<String, dynamic> data) {
-    // ✅ DEBUG: Print the entire data object to see what fields are available
-    debugPrint('📦 PANIC DATA RECEIVED: $data');
-    debugPrint('🔍 Data keys: ${data.keys}');
-
-    // ✅ Extract ID from different possible field names
     final String? panicId = data['_id'] ?? data['id'] ?? data['panicId'];
 
     if (panicId == null || panicId == 'null') {
@@ -94,7 +159,13 @@ class _MainWrapperState extends State<MainWrapper> {
       return;
     }
 
+    final String emergencyType = data['emergencyType'] ?? 'Emergency Alert';
+    final IconData emergencyIcon = _getEmergencyIcon(emergencyType);
+    final Color emergencyColor = _getEmergencyColor(emergencyType);
+    final String displayType = _getEmergencyDisplayName(emergencyType);
+
     debugPrint('✅ Extracted Panic ID: $panicId');
+    debugPrint('🚨 Emergency Type: $emergencyType');
 
     showGeneralDialog(
       context: context,
@@ -114,20 +185,20 @@ class _MainWrapperState extends State<MainWrapper> {
                 borderRadius: BorderRadius.circular(25),
                 side: const BorderSide(color: Colors.white24, width: 2),
               ),
-              title: const Column(
+              title: Column(
                 children: [
                   Icon(
                     Icons.report_problem_rounded,
                     color: Colors.white,
-                    size: 70,
+                    size: 60,
                   ),
-                  SizedBox(height: 10),
-                  Text(
+                  const SizedBox(height: 10),
+                  const Text(
                     "EMERGENCY SIGNAL",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 24,
+                      fontSize: 20,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2,
                     ),
@@ -137,26 +208,73 @@ class _MainWrapperState extends State<MainWrapper> {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    (data['userName'] ?? data['name'] ?? 'Unknown Resident')
-                        .toUpperCase(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: emergencyColor.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: emergencyColor, width: 2),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(emergencyIcon, color: Colors.white, size: 22),
+                        const SizedBox(width: 10),
+                        Text(
+                          displayType,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    "📍 ${data['blockLot'] ?? data['houseNo'] ?? 'No Address Provided'}",
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white70, fontSize: 16),
+                  const SizedBox(height: 20),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Text(
+                      (data['userName'] ?? data['name'] ?? 'Unknown Resident')
+                          .toUpperCase(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.location_on,
+                          color: Colors.white70, size: 18),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          data['blockLot'] ??
+                              data['houseNo'] ??
+                              'No Address Provided',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 15),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 25),
                   SizedBox(
                     width: double.infinity,
-                    height: 55,
+                    height: 50,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
@@ -172,8 +290,8 @@ class _MainWrapperState extends State<MainWrapper> {
                       label: const Text(
                         "VIEW ON MAP",
                         style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
                         ),
                       ),
                     ),
@@ -204,12 +322,11 @@ class _MainWrapperState extends State<MainWrapper> {
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF2E7D32),
-                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(15),
                           ),
                         ),
-                        // ✅ Pass the extracted panicId
                         onPressed: () => _resolvePanic(panicId),
                         child: const Text(
                           "RESOLVE",
@@ -242,7 +359,6 @@ class _MainWrapperState extends State<MainWrapper> {
   }
 
   Future<void> _resolvePanic(String id) async {
-    // ✅ Validate ID before making the request
     if (id == null || id.isEmpty || id == 'null') {
       debugPrint('❌ ERROR: Invalid panic ID: $id');
       _showStatus("Error: Invalid panic ID");
@@ -274,9 +390,8 @@ class _MainWrapperState extends State<MainWrapper> {
       if (response.statusCode == 200) {
         debugPrint('✅ Panic resolved successfully');
         if (!mounted) return;
-        Navigator.pop(context); // Close popup
+        Navigator.pop(context);
 
-        // ✅ AUTO-NAVIGATE to Reports Screen
         Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => const ReportsScreen()),

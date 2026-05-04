@@ -3,6 +3,9 @@ import 'sidebar.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
 import 'config.dart';
 
 class VehiclesScreen extends StatefulWidget {
@@ -23,20 +26,67 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     fetchAdminVehicles();
   }
 
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      // Get current user info
+      final userName = prefs.getString('user_name') ?? 'Admin User';
+      final userRole = prefs.getString('user_role') ?? 'ADMIN';
+
+      final response = await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+          'userName': userName,
+          'userRole': userRole,
+        }),
+      );
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        debugPrint("✅ Audit logged: $action - $entity");
+      } else {
+        debugPrint(
+            "⚠️ Audit log failed: ${response.statusCode} - ${response.body}");
+      }
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
   // --- HELPER: CLEAN IMAGE URL ---
   String getCleanImageUrl(String? rawPath) {
     if (rawPath == null || rawPath.isEmpty) return "";
 
-    if (rawPath.startsWith('http')) {
+    if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
       return rawPath;
     }
 
-    String base = AppConfig.apiUrl.replaceAll('/api', '');
     String cleanPath = rawPath.replaceAll('\\', '/');
+
+    if (cleanPath.contains('/uploads/uploads/')) {
+      cleanPath = cleanPath.replaceAll('/uploads/uploads/', '/uploads/');
+    }
+
+    cleanPath = cleanPath.replaceAll(RegExp(r'/{2,}'), '/');
+
     if (cleanPath.startsWith('/')) {
       cleanPath = cleanPath.substring(1);
     }
 
+    final String base = AppConfig.apiUrl.replaceAll('/api', '');
     return "$base/$cleanPath";
   }
 
@@ -59,6 +109,13 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
           allVehicles = jsonDecode(response.body);
           isLoading = false;
         });
+
+        // Log view action
+        await _logAudit(
+          'VIEW',
+          'VEHICLE',
+          "Admin viewed all vehicles. Total: ${allVehicles.length} vehicles",
+        );
       } else {
         setState(() => isLoading = false);
       }
@@ -73,6 +130,12 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('jwt_token');
 
+      // Find the vehicle being updated
+      final vehicle = allVehicles.firstWhere((v) => v['_id'] == id);
+      final oldStatus = vehicle['status'];
+      final licenseNumber = vehicle['licenseNumber'] ?? 'Unknown';
+      final ownerName = vehicle['owner']?['name'] ?? 'Unknown';
+
       final response = await http.put(
         Uri.parse('${AppConfig.apiUrl}/vehicles/admin/approve/$id'),
         headers: {
@@ -83,20 +146,460 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       );
 
       if (response.statusCode == 200) {
+        // Log the status change with detailed information
+        final String details = '''
+Vehicle status changed:
+  • License Number: $licenseNumber
+  • Owner: $ownerName
+  • Old Status: $oldStatus
+  • New Status: $newStatus
+''';
+
+        await _logAudit(
+          'UPDATE', // Using UPDATE action from schema
+          'VEHICLE',
+          details,
+          entityId: id,
+          entityName: licenseNumber,
+        );
+
         fetchAdminVehicles();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Vehicle $newStatus successfully")),
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("Vehicle $newStatus successfully"),
+              backgroundColor:
+                  newStatus == "Approved" ? Colors.green : Colors.orange,
+            ),
+          );
+        }
+      } else {
+        // Log failure
+        await _logAudit(
+          'UPDATE',
+          'VEHICLE',
+          "Failed to update vehicle status: ${response.statusCode} - ${response.body}",
+          entityId: id,
+          entityName: licenseNumber,
         );
       }
     } catch (e) {
       debugPrint("Update Error: $e");
+
+      // Log error
+      await _logAudit(
+        'UPDATE',
+        'VEHICLE',
+        "Error updating vehicle status: $e",
+        entityId: id,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Error updating vehicle status")),
+        );
+      }
     }
   }
 
-  // ✅ NEW: Enhanced Document Viewer with better UI
+  // ✅ HIGH QUALITY IMAGE PREVIEW WITH PHOTO VIEW
+  void _showHighQualityImagePreview(String imageUrl, String title) {
+    final cleanUrl = getCleanImageUrl(imageUrl);
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.95),
+      builder: (context) => Dialog(
+        insetPadding: EdgeInsets.zero,
+        backgroundColor: Colors.transparent,
+        child: Container(
+          width: double.infinity,
+          height: double.infinity,
+          color: Colors.transparent,
+          child: Stack(
+            children: [
+              // Close button
+              Positioned(
+                top: 40,
+                right: 20,
+                child: GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child:
+                        const Icon(Icons.close, color: Colors.white, size: 28),
+                  ),
+                ),
+              ),
+
+              // Title
+              Positioned(
+                top: 40,
+                left: 20,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+
+              // High Quality Image with Zoom
+              Center(
+                child: PhotoView(
+                  imageProvider: CachedNetworkImageProvider(
+                    cleanUrl,
+                    maxWidth: 2000, // Request high resolution
+                    cacheKey: cleanUrl,
+                  ),
+                  minScale: PhotoViewComputedScale.contained,
+                  maxScale: PhotoViewComputedScale.covered * 3,
+                  initialScale: PhotoViewComputedScale.contained,
+                  backgroundDecoration: const BoxDecoration(
+                    color: Colors.transparent,
+                  ),
+                  loadingBuilder: (context, event) => Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CircularProgressIndicator(color: Colors.white),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Loading high quality image...',
+                            style:
+                                TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                          if (event != null)
+                            Text(
+                              '${((event.expectedTotalBytes != null && event.expectedTotalBytes! > 0) ? ((event.cumulativeBytesLoaded / event.expectedTotalBytes!) * 100).toStringAsFixed(0) : '0')}%',
+                              style: TextStyle(
+                                  color: Colors.white54, fontSize: 10),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  errorBuilder: (context, error, stackTrace) => Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.broken_image,
+                            size: 80, color: Colors.white54),
+                        const SizedBox(height: 16),
+                        Text(
+                          "Failed to load image",
+                          style: TextStyle(color: Colors.white54, fontSize: 16),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _showHighQualityImagePreview(imageUrl, title);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF176F63),
+                          ),
+                          child: const Text("Retry"),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Instructions
+              Positioned(
+                bottom: 30,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.pinch, color: Colors.white70, size: 18),
+                        SizedBox(width: 10),
+                        Icon(Icons.zoom_in, color: Colors.white70, size: 18),
+                        SizedBox(width: 10),
+                        Text(
+                          "Pinch to zoom • Double tap to reset",
+                          style: TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ✅ DOCUMENT VIEWER WITH HD PREVIEW
+  void _viewDocument(String title, String imageUrl) {
+    final cleanUrl = getCleanImageUrl(imageUrl);
+
+    // Log document view
+    _logAudit(
+      'VIEW',
+      'VEHICLE',
+      "Viewed $title document",
+    );
+
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.9,
+          height: MediaQuery.of(context).size.height * 0.85,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 20,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF176F63),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(20),
+                    topRight: Radius.circular(20),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      title == "OR/CR Document"
+                          ? Icons.assignment_outlined
+                          : Icons.directions_car_outlined,
+                      color: Colors.white,
+                      size: 30,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.toUpperCase(),
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.8),
+                              fontSize: 12,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            title == "OR/CR Document"
+                                ? "Official Receipt / Certificate of Registration"
+                                : "Vehicle Photo",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => Navigator.pop(context),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.close,
+                            color: Colors.white, size: 24),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Image Preview (HD Quality)
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    Navigator.pop(context);
+                    _showHighQualityImagePreview(imageUrl, title);
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.grey.shade300),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.grey.shade200,
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: CachedNetworkImage(
+                        imageUrl: cleanUrl,
+                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        memCacheWidth: 1200, // Cache higher resolution
+                        memCacheHeight: 1200,
+                        placeholder: (context, url) => Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const CircularProgressIndicator(
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                    Color(0xFF176F63)),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                "Loading high quality image...",
+                                style: TextStyle(
+                                    color: Colors.grey.shade600, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        errorWidget: (context, url, error) => Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.broken_image,
+                                  size: 60, color: Colors.grey.shade400),
+                              const SizedBox(height: 12),
+                              Text(
+                                "Failed to load image",
+                                style: TextStyle(
+                                    color: Colors.grey.shade600, fontSize: 14),
+                              ),
+                              const SizedBox(height: 12),
+                              ElevatedButton(
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  _viewDocument(title, imageUrl);
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF176F63),
+                                ),
+                                child: const Text("Retry"),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Action Buttons
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                  borderRadius: const BorderRadius.only(
+                    bottomLeft: Radius.circular(20),
+                    bottomRight: Radius.circular(20),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close, size: 20),
+                        label: const Text("CLOSE"),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.grey.shade700,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          side: BorderSide(color: Colors.grey.shade300),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          _showHighQualityImagePreview(imageUrl, title);
+                        },
+                        icon: const Icon(Icons.fullscreen, size: 20),
+                        label: const Text("FULL SCREEN"),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF176F63),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ✅ DOCUMENT SELECTION DIALOG
   void _showDocumentDialog(dynamic vehicle) {
-    final proofImageUrl = getCleanImageUrl(vehicle['proofImagePath']);
-    final carImageUrl = getCleanImageUrl(vehicle['carImagePath']);
+    final proofImageUrl = vehicle['proofImagePath'];
+    final carImageUrl = vehicle['carImagePath'];
     final ownerName = vehicle['owner'] != null
         ? vehicle['owner']['name'].toString().toUpperCase()
         : "UNKNOWN";
@@ -104,18 +607,34 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     final vehicleType = vehicle['vehicleType'] ?? "N/A";
     final status = vehicle['status'] ?? "Pending";
 
+    // Log document viewing
+    _logAudit(
+      'VIEW',
+      'VEHICLE',
+      "Viewed documents for vehicle: $licenseNumber (Owner: $ownerName)",
+      entityId: vehicle['_id'],
+      entityName: licenseNumber,
+    );
+
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
         child: Container(
-          width: MediaQuery.of(context).size.width * 0.8,
-          height: MediaQuery.of(context).size.height * 0.85,
+          width: 500,
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 20,
+                offset: const Offset(0, 10),
+              ),
+            ],
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               // Header
               Container(
@@ -135,11 +654,8 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                         color: Colors.white.withOpacity(0.2),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.description,
-                        color: Colors.white,
-                        size: 30,
-                      ),
+                      child: const Icon(Icons.description,
+                          color: Colors.white, size: 28),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -149,115 +665,84 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                           Text(
                             "VEHICLE DOCUMENTS",
                             style: TextStyle(
-                              color: Colors.white.withOpacity(0.8),
-                              fontSize: 12,
-                              letterSpacing: 1,
-                            ),
+                                color: Colors.white.withOpacity(0.8),
+                                fontSize: 11,
+                                letterSpacing: 1),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             licenseNumber,
                             style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: status == "Approved"
-                            ? Colors.green
-                            : (status == "Pending"
-                                  ? Colors.orange
-                                  : Colors.red),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        status.toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Vehicle Info Bar
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
-                  border: Border(
-                    bottom: BorderSide(color: Colors.grey.shade200),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.person,
-                            color: Color(0xFF176F63),
-                            size: 20,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            "OWNER",
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                          Text(
-                            ownerName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
                     Container(
-                      width: 1,
-                      height: 40,
-                      color: Colors.grey.shade300,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: status == "Approved"
+                            ? Colors.green
+                            : (status == "Pending"
+                                ? Colors.orange
+                                : Colors.red),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        status.toUpperCase(),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+
+              // Vehicle Info
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  border:
+                      Border(bottom: BorderSide(color: Colors.grey.shade200)),
+                ),
+                child: Row(
+                  children: [
                     Expanded(
                       child: Column(
                         children: [
-                          Icon(
-                            Icons.electric_car,
-                            color: Color(0xFF176F63),
-                            size: 20,
-                          ),
+                          Icon(Icons.person,
+                              color: const Color(0xFF176F63), size: 20),
                           const SizedBox(height: 4),
-                          Text(
-                            "VEHICLE TYPE",
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                          Text(
-                            vehicleType,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
+                          Text("OWNER",
+                              style: TextStyle(
+                                  fontSize: 10, color: Colors.grey.shade600)),
+                          Text(ownerName,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                    Container(
+                        width: 1, height: 40, color: Colors.grey.shade300),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Icon(Icons.electric_car,
+                              color: const Color(0xFF176F63), size: 20),
+                          const SizedBox(height: 4),
+                          Text("VEHICLE TYPE",
+                              style: TextStyle(
+                                  fontSize: 10, color: Colors.grey.shade600)),
+                          Text(vehicleType,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 11)),
                         ],
                       ),
                     ),
@@ -265,306 +750,168 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                 ),
               ),
 
-              // Document Images
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      // Proof of Ownership Section
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade200),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: const BorderRadius.only(
-                                  topLeft: Radius.circular(12),
-                                  topRight: Radius.circular(12),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.assignment_outlined,
-                                    color: Color(0xFF176F63),
-                                    size: 24,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  const Text(
-                                    "PROOF OF OWNERSHIP (OR/CR)",
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Center(
-                                child: InteractiveViewer(
-                                  minScale: 0.5,
-                                  maxScale: 4.0,
-                                  child: Image.network(
-                                    proofImageUrl,
-                                    height: 300,
-                                    fit: BoxFit.contain,
-                                    loadingBuilder: (context, child, progress) {
-                                      if (progress == null) return child;
-                                      return Container(
-                                        height: 300,
-                                        alignment: Alignment.center,
-                                        child:
-                                            const CircularProgressIndicator(),
-                                      );
-                                    },
-                                    errorBuilder: (c, e, s) => Container(
-                                      height: 300,
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.shade100,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.broken_image,
-                                            size: 50,
-                                            color: Colors.grey.shade400,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            "Unable to load image",
-                                            style: TextStyle(
-                                              color: Colors.grey.shade600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        _viewFullScreen(proofImageUrl),
-                                    icon: const Icon(
-                                      Icons.fullscreen,
-                                      size: 16,
-                                    ),
-                                    label: const Text("View Full Screen"),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // Vehicle Photo Section
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade200),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: const BorderRadius.only(
-                                  topLeft: Radius.circular(12),
-                                  topRight: Radius.circular(12),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.directions_car_outlined,
-                                    color: Color(0xFF176F63),
-                                    size: 24,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  const Text(
-                                    "VEHICLE PHOTO",
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Center(
-                                child: InteractiveViewer(
-                                  minScale: 0.5,
-                                  maxScale: 4.0,
-                                  child: Image.network(
-                                    carImageUrl,
-                                    height: 300,
-                                    fit: BoxFit.contain,
-                                    loadingBuilder: (context, child, progress) {
-                                      if (progress == null) return child;
-                                      return Container(
-                                        height: 300,
-                                        alignment: Alignment.center,
-                                        child:
-                                            const CircularProgressIndicator(),
-                                      );
-                                    },
-                                    errorBuilder: (c, e, s) => Container(
-                                      height: 300,
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.shade100,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.broken_image,
-                                            size: 50,
-                                            color: Colors.grey.shade400,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            "Unable to load image",
-                                            style: TextStyle(
-                                              color: Colors.grey.shade600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        _viewFullScreen(carImageUrl),
-                                    icon: const Icon(
-                                      Icons.fullscreen,
-                                      size: 16,
-                                    ),
-                                    label: const Text("View Full Screen"),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Footer
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
-                  border: Border(top: BorderSide(color: Colors.grey.shade200)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+              // Document Buttons with Preview Thumbnails
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
+                    // OR/CR Button with Preview
+                    Material(
+                      elevation: 2,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        onTap: () =>
+                            _viewDocument("OR/CR Document", proofImageUrl),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              // Thumbnail Preview
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: CachedNetworkImage(
+                                  imageUrl: getCleanImageUrl(proofImageUrl),
+                                  width: 60,
+                                  height: 60,
+                                  fit: BoxFit.cover,
+                                  placeholder: (context, url) => Container(
+                                    width: 60,
+                                    height: 60,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.image,
+                                        color: Colors.grey),
+                                  ),
+                                  errorWidget: (context, url, error) =>
+                                      Container(
+                                    width: 60,
+                                    height: 60,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.broken_image,
+                                        color: Colors.grey),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      "PROOF OF OWNERSHIP",
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                        color: Color(0xFF176F63),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      "OR/CR Document",
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right,
+                                  color: Color(0xFF176F63)),
+                            ],
+                          ),
                         ),
                       ),
-                      child: const Text("CLOSE"),
                     ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text("DONE"),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF176F63),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
+                    const SizedBox(height: 16),
+
+                    // Vehicle Photo Button with Preview
+                    Material(
+                      elevation: 2,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        onTap: () =>
+                            _viewDocument("Vehicle Photo", carImageUrl),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              // Thumbnail Preview
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: CachedNetworkImage(
+                                  imageUrl: getCleanImageUrl(carImageUrl),
+                                  width: 60,
+                                  height: 60,
+                                  fit: BoxFit.cover,
+                                  placeholder: (context, url) => Container(
+                                    width: 60,
+                                    height: 60,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.image,
+                                        color: Colors.grey),
+                                  ),
+                                  errorWidget: (context, url, error) =>
+                                      Container(
+                                    width: 60,
+                                    height: 60,
+                                    color: Colors.grey.shade200,
+                                    child: const Icon(Icons.broken_image,
+                                        color: Colors.grey),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      "VEHICLE PHOTO",
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                        color: Color(0xFF176F63),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      "Actual vehicle image",
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right,
+                                  color: Color(0xFF176F63)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
-  // ✅ NEW: Full screen image viewer
-  void _viewFullScreen(String imageUrl) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        insetPadding: EdgeInsets.zero,
-        child: Container(
-          width: double.infinity,
-          height: double.infinity,
-          color: Colors.black87,
-          child: Stack(
-            children: [
-              Center(
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 5.0,
-                  child: Image.network(
-                    imageUrl,
-                    fit: BoxFit.contain,
-                    errorBuilder: (c, e, s) => const Icon(
-                      Icons.broken_image,
-                      size: 100,
-                      color: Colors.white54,
+              // Close Button
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.grey.shade700,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: Colors.grey.shade300),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
+                    child: const Text("CLOSE"),
                   ),
-                ),
-              ),
-              Positioned(
-                top: 40,
-                right: 20,
-                child: IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 32),
-                  onPressed: () => Navigator.pop(context),
                 ),
               ),
             ],
@@ -580,11 +927,8 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     return Colors.red;
   }
 
-  Widget _buildGreenBtn(
-    String label,
-    VoidCallback onTap, {
-    bool isArchive = false,
-  }) {
+  Widget _buildGreenBtn(String label, VoidCallback onTap,
+      {bool isArchive = false}) {
     return ElevatedButton(
       onPressed: onTap,
       style: ElevatedButton.styleFrom(
@@ -593,14 +937,9 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
         padding: const EdgeInsets.symmetric(horizontal: 8),
       ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 10,
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
     );
   }
 
@@ -634,17 +973,13 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                             child: isLoading
                                 ? const Center(
                                     child: CircularProgressIndicator(
-                                      color: Color(0xFF176F63),
-                                    ),
-                                  )
+                                        color: Color(0xFF176F63)))
                                 : Container(
                                     color: Colors.grey[350],
                                     child: _filterVehiclesByTab().isEmpty
                                         ? const Center(
                                             child: Text(
-                                              "No vehicles found in this category.",
-                                            ),
-                                          )
+                                                "No vehicles found in this category."))
                                         : ListView.builder(
                                             padding: const EdgeInsets.all(8),
                                             itemCount:
@@ -652,11 +987,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
                                             itemBuilder: (context, index) {
                                               return Padding(
                                                 padding: const EdgeInsets.only(
-                                                  bottom: 8.0,
-                                                ),
+                                                    bottom: 8.0),
                                                 child: _buildTableRow(
-                                                  _filterVehiclesByTab()[index],
-                                                ),
+                                                    _filterVehiclesByTab()[
+                                                        index]),
                                               );
                                             },
                                           ),
@@ -688,60 +1022,41 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
       decoration: const BoxDecoration(
         border: Border(
-          top: BorderSide(color: Colors.black, width: 1.5),
-          bottom: BorderSide(color: Colors.black, width: 1.5),
-        ),
+            top: BorderSide(color: Colors.black, width: 1.5),
+            bottom: BorderSide(color: Colors.black, width: 1.5)),
       ),
       child: Row(
         children: const [
           Expanded(
-            flex: 2,
-            child: Text(
-              "OWNER",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("OWNER",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Text(
-              "LICENSE PLATE #",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("LICENSE PLATE #",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Text(
-              "VEHICLE TYPE",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("VEHICLE TYPE",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Text(
-              "DOCUMENTS",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("DOCUMENTS",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Text(
-              "STATUS",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("STATUS",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Text(
-              "ACTIONS",
-              style: TextStyle(fontWeight: FontWeight.w900),
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text("ACTIONS",
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                  textAlign: TextAlign.center)),
         ],
       ),
     );
@@ -755,76 +1070,53 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: Colors.black),
-        borderRadius: BorderRadius.circular(4),
-      ),
+          color: Colors.white,
+          border: Border.all(color: Colors.black),
+          borderRadius: BorderRadius.circular(4)),
       child: Row(
         children: [
           Expanded(
-            flex: 2,
-            child: Text(
-              ownerName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-            ),
-          ),
+              flex: 2,
+              child: Text(ownerName,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 12))),
           Expanded(
-            flex: 2,
-            child: Text(
-              vehicle['licenseNumber'] ?? "N/A",
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
+              flex: 2,
+              child: Text(vehicle['licenseNumber'] ?? "N/A",
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold))),
           Expanded(
-            flex: 2,
-            child: Text(
-              vehicle['vehicleType'] ?? "N/A",
-              textAlign: TextAlign.center,
-            ),
-          ),
+              flex: 2,
+              child: Text(vehicle['vehicleType'] ?? "N/A",
+                  textAlign: TextAlign.center)),
           Expanded(
-            flex: 2,
-            child: Center(
-              child: _buildGreenBtn(
-                "VIEW DOCS",
-                () => _showDocumentDialog(vehicle),
-              ),
-            ),
-          ),
+              flex: 2,
+              child: Center(
+                  child: _buildGreenBtn(
+                      "VIEW DOCS", () => _showDocumentDialog(vehicle)))),
           Expanded(
-            flex: 2,
-            child: Text(
-              vehicle['status'],
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _getStatusColor(vehicle['status']),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+              flex: 2,
+              child: Text(vehicle['status'],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: _getStatusColor(vehicle['status']),
+                      fontWeight: FontWeight.bold))),
           Expanded(
             flex: 2,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (vehicle['status'] == 'Pending') ...[
-                  _buildGreenBtn(
-                    "APPROVE",
-                    () => updateVehicleStatus(vehicle['_id'], "Approved"),
-                  ),
+                  _buildGreenBtn("APPROVE",
+                      () => updateVehicleStatus(vehicle['_id'], "Approved")),
                   const SizedBox(width: 4),
-                  _buildGreenBtn(
-                    "REJECT",
-                    () => updateVehicleStatus(vehicle['_id'], "Rejected"),
-                  ),
+                  _buildGreenBtn("REJECT",
+                      () => updateVehicleStatus(vehicle['_id'], "Rejected")),
                 ] else ...[
-                  _buildGreenBtn(
-                    "ARCHIVE",
-                    () => updateVehicleStatus(vehicle['_id'], "Rejected"),
-                    isArchive: true,
-                  ),
+                  _buildGreenBtn("ARCHIVE",
+                      () => updateVehicleStatus(vehicle['_id'], "Rejected"),
+                      isArchive: true),
                 ],
               ],
             ),
@@ -837,7 +1129,15 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
   Widget _buildTabButton(String label) {
     bool isActive = activeTab == label;
     return GestureDetector(
-      onTap: () => setState(() => activeTab = label),
+      onTap: () {
+        setState(() => activeTab = label);
+        // Log tab change
+        _logAudit(
+          'VIEW',
+          'VEHICLE',
+          "Filtered vehicles by status: $label",
+        );
+      },
       child: Container(
         height: 40,
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -846,13 +1146,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
           color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
           borderRadius: BorderRadius.circular(4),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isActive ? Colors.white : Colors.black54,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        child: Text(label,
+            style: TextStyle(
+                color: isActive ? Colors.white : Colors.black54,
+                fontWeight: FontWeight.bold)),
       ),
     );
   }
@@ -868,16 +1165,12 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
             children: const [
               Icon(Icons.directions_car_outlined, size: 40),
               SizedBox(width: 12),
-              Text(
-                "VEHICLE MANAGEMENT",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-              ),
+              Text("VEHICLE MANAGEMENT",
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
             ],
           ),
-          const Text(
-            "ADMIN PANEL",
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          const Text("ADMIN PANEL",
+              style: TextStyle(fontWeight: FontWeight.bold)),
         ],
       ),
     );

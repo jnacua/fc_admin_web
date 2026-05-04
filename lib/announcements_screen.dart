@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'sidebar.dart';
 import 'create_announcement.dart';
 import 'services/api_service.dart';
+import 'config.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AnnouncementsScreen extends StatefulWidget {
   const AnnouncementsScreen({super.key});
@@ -26,6 +30,33 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     _fetchAnnouncements();
   }
 
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+        }),
+      );
+    } catch (e) {
+      debugPrint("Audit log error: $e");
+    }
+  }
+
   // ==========================================
   // 1. DATA FETCHING & FILTERING
   // ==========================================
@@ -43,7 +74,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           } else {
             _allAnnouncements = [];
           }
-          // ✅ Re-apply filters whenever we get new data
           _applyFilters();
           _isLoading = false;
         });
@@ -59,17 +89,14 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         final title = (item['title'] ?? '').toString().toLowerCase();
         final type = (item['type'] ?? 'GENERAL').toString().toUpperCase();
 
-        // ✅ FIX: Force the status to Uppercase before comparing to 'ARCHIVED'
         final status = (item['status'] ?? 'PUBLISHED').toString().toUpperCase();
 
         final searchLower = _searchController.text.toLowerCase();
 
         bool matchesSearch = title.contains(searchLower);
 
-        // ✅ CORE LOGIC: Strict Case-Insensitive comparison
-        bool matchesStatus = _showArchivedOnly
-            ? (status == 'ARCHIVED')
-            : (status != 'ARCHIVED');
+        bool matchesStatus =
+            _showArchivedOnly ? (status == 'ARCHIVED') : (status != 'ARCHIVED');
 
         bool matchesType =
             (_selectedFilterType == 'ALL') || (type == _selectedFilterType);
@@ -101,11 +128,18 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   }
 
   // ==========================================
-  // 2. ACTIONS (PIN, VIEW, ARCHIVE/RESTORE)
+  // 2. ACTIONS (PIN, VIEW, ARCHIVE/RESTORE) WITH AUDIT LOGS
   // ==========================================
 
   Future<void> _updateStatus(String id, String status, bool isPinned) async {
     try {
+      // Find the announcement details for audit log
+      final announcement = _allAnnouncements.firstWhere(
+        (a) => a['_id'] == id,
+        orElse: () => null,
+      );
+      final title = announcement?['title'] ?? 'Unknown';
+
       bool success = await ApiService.updateAnnouncementStatus(
         id,
         status,
@@ -113,7 +147,41 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       );
 
       if (success) {
-        // ✅ 🚀 RE-FETCH: Get the updated status from the DB immediately
+        // Log the action
+        if (status == 'ARCHIVED') {
+          await _logAudit(
+            'ARCHIVE',
+            'ANNOUNCEMENT',
+            'Archived announcement: $title',
+            entityId: id,
+            entityName: title,
+          );
+        } else if (status == 'PUBLISHED') {
+          await _logAudit(
+            'RESTORE',
+            'ANNOUNCEMENT',
+            'Restored announcement: $title',
+            entityId: id,
+            entityName: title,
+          );
+        } else if (isPinned) {
+          await _logAudit(
+            'UPDATE',
+            'ANNOUNCEMENT',
+            'Pinned announcement: $title',
+            entityId: id,
+            entityName: title,
+          );
+        } else if (!isPinned && announcement?['isPinned'] == true) {
+          await _logAudit(
+            'UPDATE',
+            'ANNOUNCEMENT',
+            'Unpinned announcement: $title',
+            entityId: id,
+            entityName: title,
+          );
+        }
+
         await _fetchAnnouncements();
 
         if (mounted) {
@@ -123,8 +191,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                 status == 'ARCHIVED'
                     ? "📁 Moved to Archive"
                     : (status == 'PUBLISHED'
-                          ? "✅ Restored to Active"
-                          : "📌 Status Updated"),
+                        ? "✅ Restored to Active"
+                        : (isPinned ? "📌 Pinned" : "📌 Unpinned")),
               ),
               backgroundColor: const Color(0xFF176F63),
               duration: const Duration(seconds: 1),
@@ -231,8 +299,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                           style: TextStyle(color: Colors.grey[600]),
                         ),
                         const Divider(height: 40),
-
-                        // ✅ IMAGE SECTION ADDED HERE
                         if (imageUrl != null && imageUrl.isNotEmpty) ...[
                           const Text(
                             "ATTACHMENT:",
@@ -250,14 +316,14 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                               fit: BoxFit.cover,
                               loadingBuilder:
                                   (context, child, loadingProgress) {
-                                    if (loadingProgress == null) return child;
-                                    return const Center(
-                                      child: Padding(
-                                        padding: EdgeInsets.all(20.0),
-                                        child: CircularProgressIndicator(),
-                                      ),
-                                    );
-                                  },
+                                if (loadingProgress == null) return child;
+                                return const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(20.0),
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                );
+                              },
                               errorBuilder: (context, error, stackTrace) {
                                 return Container(
                                   height: 150,
@@ -274,7 +340,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                           ),
                           const SizedBox(height: 20),
                         ],
-
                         Text(
                           item['content'] ?? "",
                           style: const TextStyle(fontSize: 16, height: 1.5),
@@ -327,24 +392,25 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                                       ),
                                     )
                                   : _filteredAnnouncements.isEmpty
-                                  ? const Center(
-                                      child: Text(
-                                        "NO DATA FOUND",
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    )
-                                  : ListView.separated(
-                                      itemCount: _filteredAnnouncements.length,
-                                      separatorBuilder: (context, index) =>
-                                          const SizedBox(height: 10),
-                                      itemBuilder: (context, index) =>
-                                          _buildAnnouncementRow(
+                                      ? const Center(
+                                          child: Text(
+                                            "NO DATA FOUND",
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        )
+                                      : ListView.separated(
+                                          itemCount:
+                                              _filteredAnnouncements.length,
+                                          separatorBuilder: (context, index) =>
+                                              const SizedBox(height: 10),
+                                          itemBuilder: (context, index) =>
+                                              _buildAnnouncementRow(
                                             item: _filteredAnnouncements[index],
                                             isWhite: index % 2 != 0,
                                           ),
-                                    ),
+                                        ),
                             ),
                           ),
                         ],

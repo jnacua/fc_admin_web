@@ -20,15 +20,38 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
   late TextEditingController lotController;
   late TextEditingController contactController;
   late TextEditingController emailController;
+
+  // Controllers for original owner fields
+  late TextEditingController originalOwnerNameController;
+  late TextEditingController originalOwnerContactController;
+  late TextEditingController originalOwnerEmailController;
+
   String? selectedType;
   bool _isSaving = false;
+  bool _showOriginalOwnerFields = false;
+
+  // Store original values for audit comparison
+  Map<String, dynamic> _originalValues = {};
 
   @override
   void initState() {
     super.initState();
+
+    // Store original values for audit comparison
+    _originalValues = {
+      'name': widget.resident['name'] ?? '',
+      'blockLot': widget.resident['blockLot'] ?? '',
+      'mobileNumber': widget.resident['mobileNumber'] ?? '',
+      'email': widget.resident['email'] ?? '',
+      'type': (widget.resident['type'] ?? 'OWNER').toString().toUpperCase(),
+      'originalOwnerName': widget.resident['originalOwnerName'] ?? '',
+      'originalOwnerContact': widget.resident['originalOwnerContact'] ?? '',
+      'originalOwnerEmail': widget.resident['originalOwnerEmail'] ?? '',
+    };
+
     nameController = TextEditingController(text: widget.resident['name'] ?? '');
 
-    // ✅ FIXED PARSING: Handles extra spaces or missing parts safely
+    // Parse blockLot
     String blockLot = widget.resident['blockLot'] ?? '';
     List<String> parts = blockLot.trim().split(RegExp(r'\s+'));
     blockController = TextEditingController(
@@ -45,10 +68,22 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
       text: widget.resident['email'] ?? '',
     );
 
-    // ✅ UI CONSISTENCY: Ensure uppercase to match dropdown items
-    selectedType = (widget.resident['type'] ?? 'OWNER')
-        .toString()
-        .toUpperCase();
+    // Initialize original owner controllers
+    originalOwnerNameController = TextEditingController(
+      text: widget.resident['originalOwnerName'] ?? '',
+    );
+    originalOwnerContactController = TextEditingController(
+      text: widget.resident['originalOwnerContact'] ?? '',
+    );
+    originalOwnerEmailController = TextEditingController(
+      text: widget.resident['originalOwnerEmail'] ?? '',
+    );
+
+    selectedType =
+        (widget.resident['type'] ?? 'OWNER').toString().toUpperCase();
+
+    // Show original owner fields if currently a tenant
+    _showOriginalOwnerFields = selectedType == 'TENANT';
   }
 
   @override
@@ -58,7 +93,93 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
     lotController.dispose();
     contactController.dispose();
     emailController.dispose();
+    originalOwnerNameController.dispose();
+    originalOwnerContactController.dispose();
+    originalOwnerEmailController.dispose();
     super.dispose();
+  }
+
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      // Get current user info
+      final userName = prefs.getString('user_name') ?? 'Unknown User';
+      final userRole = prefs.getString('user_role') ?? 'ADMIN';
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action, // 'UPDATE' instead of 'EDIT'
+          'entity': entity, // 'USER' instead of 'RESIDENT'
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+          'userName': userName,
+          'userRole': userRole,
+        }),
+      );
+      debugPrint("✅ Audit logged: $action - $entity - $details");
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
+  // Get changes description for audit trail
+  String _getChangesDescription(Map<String, dynamic> newData) {
+    List<String> changes = [];
+
+    if (_originalValues['name'] != newData['name']) {
+      changes.add("Name: '${_originalValues['name']}' → '${newData['name']}'");
+    }
+
+    if (_originalValues['blockLot'] != newData['blockLot']) {
+      changes.add(
+          "Address: '${_originalValues['blockLot']}' → '${newData['blockLot']}'");
+    }
+
+    if (_originalValues['mobileNumber'] != newData['mobileNumber']) {
+      changes.add(
+          "Contact: '${_originalValues['mobileNumber']}' → '${newData['mobileNumber']}'");
+    }
+
+    if (_originalValues['email'] != newData['email']) {
+      changes
+          .add("Email: '${_originalValues['email']}' → '${newData['email']}'");
+    }
+
+    if (_originalValues['type'] != newData['type']) {
+      changes.add("Type: ${_originalValues['type']} → ${newData['type']}");
+    }
+
+    if (_originalValues['type'] == 'TENANT' && newData['type'] == 'TENANT') {
+      if (_originalValues['originalOwnerName'] !=
+          newData['originalOwnerName']) {
+        changes.add(
+            "Original Owner Name: '${_originalValues['originalOwnerName']}' → '${newData['originalOwnerName']}'");
+      }
+      if (_originalValues['originalOwnerContact'] !=
+          newData['originalOwnerContact']) {
+        changes.add(
+            "Original Owner Contact: '${_originalValues['originalOwnerContact']}' → '${newData['originalOwnerContact']}'");
+      }
+      if (_originalValues['originalOwnerEmail'] !=
+          newData['originalOwnerEmail']) {
+        changes.add(
+            "Original Owner Email: '${_originalValues['originalOwnerEmail']}' → '${newData['originalOwnerEmail']}'");
+      }
+    }
+
+    if (changes.isEmpty) return "No changes made";
+    return changes.join("; ");
   }
 
   Future<void> _handleSave() async {
@@ -69,26 +190,68 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
       final String? token =
           prefs.getString('auth_token') ?? prefs.getString('jwt_token');
 
-      // ✅ THE PAYLOAD: Combines Block/Lot into the single field expected by authRoute.js
+      final String blockLot =
+          "${blockController.text.trim()} ${lotController.text.trim()}".trim();
+
+      // Build the payload
       final Map<String, dynamic> updatedData = {
         "name": nameController.text.trim(),
-        "blockLot":
-            "${blockController.text.trim()} ${lotController.text.trim()}"
-                .trim(),
+        "blockLot": blockLot,
         "mobileNumber": contactController.text.trim(),
         "email": emailController.text.trim(),
-        "type": selectedType
-            ?.toUpperCase(), // Backend usually expects 'OWNER' or 'TENANT'
-        "role": (widget.resident['role'] ?? "resident")
-            .toString()
-            .toLowerCase(),
+        "type": selectedType?.toUpperCase(),
+        "role":
+            (widget.resident['role'] ?? "resident").toString().toLowerCase(),
       };
 
-      // ✅ API CALL: Matches backend router.patch('/update-resident/:id')
+      // Add original owner fields if type is TENANT
+      if (selectedType?.toUpperCase() == 'TENANT') {
+        updatedData["originalOwnerName"] =
+            originalOwnerNameController.text.trim();
+        updatedData["originalOwnerContact"] =
+            originalOwnerContactController.text.trim();
+        updatedData["originalOwnerEmail"] =
+            originalOwnerEmailController.text.trim().toLowerCase();
+        updatedData["displayName"] =
+            "${nameController.text.trim()} (Tenant of ${originalOwnerNameController.text.trim()})";
+      } else {
+        // If changing from TENANT to OWNER, clear original owner fields
+        updatedData["originalOwnerName"] = "";
+        updatedData["originalOwnerContact"] = "";
+        updatedData["originalOwnerEmail"] = "";
+        updatedData["displayName"] = nameController.text.trim();
+      }
+
+      // Prepare new data for audit comparison
+      final Map<String, dynamic> newDataForAudit = {
+        'name': updatedData['name'],
+        'blockLot': updatedData['blockLot'],
+        'mobileNumber': updatedData['mobileNumber'],
+        'email': updatedData['email'],
+        'type': updatedData['type'],
+        'originalOwnerName': updatedData['originalOwnerName'] ?? '',
+        'originalOwnerContact': updatedData['originalOwnerContact'] ?? '',
+        'originalOwnerEmail': updatedData['originalOwnerEmail'] ?? '',
+      };
+
+      // Get changes description
+      final changes = _getChangesDescription(newDataForAudit);
+
+      if (changes != "No changes made") {
+        // Log audit trail before saving
+        // Using UPDATE action and USER entity (since resident is a type of user)
+        await _logAudit(
+          'UPDATE', // Changed from 'EDIT' to 'UPDATE' to match schema
+          'USER', // Changed from 'RESIDENT' to 'USER' to match schema
+          changes,
+          entityId: widget.resident['_id'],
+          entityName: widget.resident['name'],
+        );
+      }
+
       final response = await http.patch(
         Uri.parse(
-          '${AppConfig.apiUrl}/auth/update-resident/${widget.resident['_id']}',
-        ),
+            '${AppConfig.apiUrl}/auth/update-resident/${widget.resident['_id']}'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -97,8 +260,16 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
       );
 
       if (response.statusCode == 200) {
+        // Log success audit
+        await _logAudit(
+          'UPDATE',
+          'USER',
+          "Resident updated successfully. Changes: $changes",
+          entityId: widget.resident['_id'],
+          entityName: widget.resident['name'],
+        );
+
         if (mounted) {
-          // ✅ Returning 'true' allows the Homeowners Screen to call _fetchUsersFromDB()
           Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text("Resident updated successfully!")),
@@ -106,18 +277,37 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
         }
       } else {
         final errorData = jsonDecode(response.body);
+
+        // Log failure audit
+        await _logAudit(
+          'UPDATE',
+          'USER',
+          "Failed to update resident: ${errorData['message'] ?? 'Update failed'}",
+          entityId: widget.resident['_id'],
+          entityName: widget.resident['name'],
+        );
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                "Error: ${errorData['message'] ?? 'Update failed'}",
-              ),
+              content:
+                  Text("Error: ${errorData['message'] ?? 'Update failed'}"),
             ),
           );
         }
       }
     } catch (e) {
       debugPrint("Update Error: $e");
+
+      // Log error audit
+      await _logAudit(
+        'UPDATE',
+        'USER',
+        "Network error while updating resident: $e",
+        entityId: widget.resident['_id'],
+        entityName: widget.resident['name'],
+      );
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Network error. Please try again.")),
@@ -134,7 +324,7 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       backgroundColor: Colors.white,
       child: SizedBox(
-        width: 600,
+        width: _showOriginalOwnerFields ? 700 : 600,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(30.0),
           child: Column(
@@ -145,6 +335,12 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                 "EDIT RESIDENT",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Update resident information below",
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 30),
               Padding(
@@ -201,9 +397,8 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                               const SizedBox(height: 8),
                               Container(
                                 height: 48,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
                                 decoration: BoxDecoration(
                                   color: Colors.grey[300],
                                   borderRadius: BorderRadius.circular(4),
@@ -212,9 +407,8 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                                   child: DropdownButton<String>(
                                     value: selectedType,
                                     isExpanded: true,
-                                    items: ["OWNER", "TENANT"].map((
-                                      String value,
-                                    ) {
+                                    items:
+                                        ["OWNER", "TENANT"].map((String value) {
                                       return DropdownMenuItem<String>(
                                         value: value,
                                         child: Text(
@@ -227,7 +421,11 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                                       );
                                     }).toList(),
                                     onChanged: (newValue) {
-                                      setState(() => selectedType = newValue);
+                                      setState(() {
+                                        selectedType = newValue;
+                                        _showOriginalOwnerFields =
+                                            newValue == 'TENANT';
+                                      });
                                     },
                                   ),
                                 ),
@@ -251,6 +449,60 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                       controller: emailController,
                       hint: "ENTER EMAIL ADDRESS",
                     ),
+
+                    // Original Owner Fields (only shown when type is TENANT)
+                    if (_showOriginalOwnerFields) ...[
+                      const SizedBox(height: 24),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.home_work,
+                                    size: 20, color: Colors.blue.shade700),
+                                const SizedBox(width: 8),
+                                Text(
+                                  "ORIGINAL OWNER INFORMATION",
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.blue.shade700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER NAME"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              controller: originalOwnerNameController,
+                              hint: "ENTER ORIGINAL OWNER FULL NAME",
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER CONTACT"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              controller: originalOwnerContactController,
+                              hint: "09XXXXXXXXX",
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER EMAIL"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              controller: originalOwnerEmailController,
+                              hint: "OWNER@EXAMPLE.COM",
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -308,6 +560,15 @@ class _EditResidentDialogState extends State<EditResidentDialog> {
                   ),
                 ],
               ),
+              if (_showOriginalOwnerFields)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(
+                    "Note: Original owner information will be linked to this tenant.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                ),
             ],
           ),
         ),

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'services/api_service.dart';
+import 'config.dart';
 
 class CreateAnnouncementDialog extends StatefulWidget {
   const CreateAnnouncementDialog({super.key});
@@ -27,12 +31,40 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
     super.dispose();
   }
 
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+        }),
+      );
+      debugPrint("✅ Audit logged: $details");
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
   Future<void> _handleAttachFile() async {
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.image,
         allowMultiple: false,
-        withData: true, // ✅ MUST BE TRUE for Web/Mobile bytes access
+        withData: true,
       );
 
       if (result != null && result.files.isNotEmpty) {
@@ -70,7 +102,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
     setState(() => _isPublishing = true);
 
     try {
-      // ✅ Passing the PlatformFile to the ApiService
       bool success = await ApiService.createAnnouncement(
         title: title,
         content: content,
@@ -82,6 +113,22 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
         setState(() => _isPublishing = false);
 
         if (success) {
+          // ✅ DETAILED AUDIT LOG
+          final String details = '''
+Published announcement:
+  • Title: "$title"
+  • Type: $_selectedType
+  • Content length: ${content.length} characters
+  ${_pickedFile != null ? '• Has attachment: ${_pickedFile!.name} (${(_pickedFile!.size / 1024).toStringAsFixed(2)} KB)' : '• No attachment'}
+''';
+
+          await _logAudit(
+            'CREATE',
+            'ANNOUNCEMENT',
+            details,
+            entityName: title,
+          );
+
           Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -188,8 +235,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                   ),
                 ),
                 const SizedBox(height: 15),
-
-                // ✅ IMAGE PREVIEW
                 if (_pickedFile != null && _pickedFile!.bytes != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 15),
@@ -210,7 +255,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                       ),
                     ),
                   ),
-
                 Row(
                   children: [
                     Expanded(
@@ -243,7 +287,6 @@ class _CreateAnnouncementDialogState extends State<CreateAnnouncementDialog> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    // ATTACH BUTTON
                     Container(
                       height: 48,
                       decoration: BoxDecoration(

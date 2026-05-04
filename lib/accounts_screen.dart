@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'sidebar.dart';
 import 'accounts_list_screen.dart';
 import 'services/api_service.dart';
 import 'config.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AccountsScreen extends StatefulWidget {
   const AccountsScreen({super.key});
@@ -24,6 +27,34 @@ class _AccountsScreenState extends State<AccountsScreen> {
     _fetchUsersFromDB();
   }
 
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+        }),
+      );
+      debugPrint("✅ Audit logged: $action - $entity");
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
   // --- 1. FETCH DATA FROM BACKEND ---
   Future<void> _fetchUsersFromDB() async {
     if (!mounted) return;
@@ -34,7 +65,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
       setState(() {
         allUsers = users;
-        filteredBySearch = users; // Initialize search list
+        filteredBySearch = users;
         isLoading = false;
       });
 
@@ -61,9 +92,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
     });
   }
 
-  // --- 3. UPDATE USER STATUS ---
+  // --- 3. UPDATE USER STATUS WITH AUDIT LOGS ---
   Future<void> _updateStatus(String userId, String newStatus) async {
     try {
+      // Find user details for audit log
+      final user = allUsers.firstWhere(
+        (u) => u['_id'] == userId,
+        orElse: () => null,
+      );
+      final userName = user?['name'] ?? 'Unknown';
+      final userEmail = user?['email'] ?? 'No email';
+      final oldStatus = user?['status'] ?? 'pending';
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("Processing ${newStatus.toUpperCase()}..."),
@@ -72,8 +112,36 @@ class _AccountsScreenState extends State<AccountsScreen> {
       );
 
       final response = await ApiService.updateUserStatus(userId, newStatus);
+
       if (response != null) {
-        // ✅ RE-FETCH after status change
+        // Log audit based on action
+        if (newStatus.toLowerCase() == 'active') {
+          await _logAudit(
+            'APPROVE',
+            'USER',
+            'Approved user account: $userName ($userEmail)',
+            entityId: userId,
+            entityName: userName,
+          );
+        } else if (newStatus.toLowerCase() == 'rejected') {
+          await _logAudit(
+            'REJECT',
+            'USER',
+            'Rejected user registration: $userName ($userEmail)',
+            entityId: userId,
+            entityName: userName,
+          );
+        } else if (newStatus.toLowerCase() == 'pending') {
+          await _logAudit(
+            'RESTORE',
+            'USER',
+            'Restored user account: $userName ($userEmail) from rejected status',
+            entityId: userId,
+            entityName: userName,
+          );
+        }
+
+        // RE-FETCH after status change
         _fetchUsersFromDB();
       }
     } catch (e) {
@@ -141,9 +209,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
   // --- 4. DYNAMIC LIST FILTERING ---
   List<Widget> _buildDynamicList() {
     final filteredUsers = filteredBySearch.where((user) {
-      String statusFromDB = (user['status'] ?? 'pending')
-          .toString()
-          .toUpperCase();
+      String statusFromDB =
+          (user['status'] ?? 'pending').toString().toUpperCase();
       return statusFromDB == activeSubTab;
     }).toList();
 
@@ -265,9 +332,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
           Expanded(
             flex: 2,
             child: Column(
-              children: actions
-                  .map((label) => _buildActionBtn(label, id))
-                  .toList(),
+              children:
+                  actions.map((label) => _buildActionBtn(label, id)).toList(),
             ),
           ),
         ],
@@ -323,12 +389,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
     if (proofPath != null && proofPath.isNotEmpty) {
       if (proofPath.startsWith('http')) {
-        displayUrl = proofPath; // Full Cloudinary URL
+        displayUrl = proofPath;
       } else {
         String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
-        String cleanPath = proofPath.startsWith('/')
-            ? proofPath.substring(1)
-            : proofPath;
+        String cleanPath =
+            proofPath.startsWith('/') ? proofPath.substring(1) : proofPath;
         displayUrl = '$baseUrl/$cleanPath';
       }
     }
@@ -348,7 +413,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // --- Header ---
               Row(
                 children: [
                   CircleAvatar(
@@ -390,8 +454,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ],
               ),
               const Divider(height: 32),
-
-              // --- Info Grid ---
               Row(
                 children: [
                   _infoTile(Icons.home, "BLOCK/LOT", user['blockLot'] ?? "N/A"),
@@ -405,10 +467,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
               ),
               const SizedBox(height: 16),
               _infoTile(Icons.email, "EMAIL ADDRESS", user['email'] ?? "N/A"),
-
               const SizedBox(height: 24),
-
-              // --- Image Section ---
               const Text(
                 "SUBMITTED PROOF OF RESIDENCY",
                 style: TextStyle(
@@ -446,8 +505,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     : const Center(child: Text("No proof uploaded.")),
               ),
               const SizedBox(height: 24),
-
-              // --- Footer Action ---
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(

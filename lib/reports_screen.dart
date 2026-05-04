@@ -81,15 +81,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
       debugPrint("📡 [DEBUG] STARTING FETCH FROM: $panicUrl");
 
       final responses = await Future.wait([
-        http
-            .get(incidentUrl, headers: {"Authorization": "Bearer $token"})
-            .timeout(const Duration(seconds: 10)),
-        http
-            .get(auditUrl, headers: {"Authorization": "Bearer $token"})
-            .timeout(const Duration(seconds: 10)),
-        http
-            .get(panicUrl, headers: {"Authorization": "Bearer $token"})
-            .timeout(const Duration(seconds: 10)),
+        http.get(incidentUrl, headers: {
+          "Authorization": "Bearer $token"
+        }).timeout(const Duration(seconds: 10)),
+        http.get(auditUrl, headers: {"Authorization": "Bearer $token"}).timeout(
+            const Duration(seconds: 10)),
+        http.get(panicUrl, headers: {"Authorization": "Bearer $token"}).timeout(
+            const Duration(seconds: 10)),
       ]);
 
       List<Report> tempReports = [];
@@ -99,8 +97,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         final List<dynamic> incidentData = jsonDecode(responses[0].body);
         tempReports.addAll(
           incidentData.map((json) {
-            String reporterName =
-                json['userName'] ??
+            String reporterName = json['userName'] ??
                 (json['user'] is Map ? json['user']['name'] : "RESIDENT");
             return Report(
               id: json['_id'] ?? '',
@@ -108,10 +105,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
               reporter: reporterName.toString().toUpperCase(),
               module: "INCIDENT",
               date: json['createdAt']?.toString().substring(0, 10) ?? "N/A",
-              status: (json['status'] ?? 'PENDING')
-                  .toString()
-                  .toUpperCase()
-                  .trim(),
+              status:
+                  (json['status'] ?? 'PENDING').toString().toUpperCase().trim(),
               description: json['description'] ?? '',
               location: json['location'] ?? 'N/A',
               image: json['incidentPhoto'],
@@ -120,26 +115,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
         );
       }
 
-      // --- Parse Audit Trail (Index 1) ---
+      // --- Parse Audit Trail (Index 1) - FIXED ---
       if (responses[1].statusCode == 200) {
-        final List<dynamic> auditData = jsonDecode(responses[1].body);
+        final data = jsonDecode(responses[1].body);
+        // Handle both array response and paginated response
+        final List<dynamic> auditData = data['logs'] ?? data;
+
+        debugPrint("📊 Audit data count: ${auditData.length}");
+
         tempReports.addAll(
           auditData.map(
             (json) => Report(
               id: json['_id'] ?? '',
               title: (json['action'] ?? 'SYSTEM LOG').toString().toUpperCase(),
-              reporter: (json['adminName'] ?? 'SYSTEM')
+              reporter: (json['userName'] ?? json['adminName'] ?? 'SYSTEM')
                   .toString()
                   .toUpperCase(),
               module: "AUDIT",
-              date:
-                  (json['timestamp'] ?? json['createdAt'])
+              date: (json['timestamp'] ?? json['createdAt'])
                       ?.toString()
                       .substring(0, 10) ??
                   "N/A",
               status: "LOGGED",
-              description: json['details'] ?? 'No extra details.',
-              location: "SYSTEM",
+              description: json['details'] ??
+                  (json['action'] != null
+                      ? "${json['action']} on ${json['entity']}"
+                      : 'No extra details.'),
+              location: json['entity']?.toString() ?? "SYSTEM",
               image: null,
             ),
           ),
@@ -156,10 +158,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         for (var json in panicData) {
           try {
             String name = json['residentName'] ?? json['userName'] ?? "UNKNOWN";
-            String rawStatus = (json['status'] ?? 'PENDING')
-                .toString()
-                .toUpperCase()
-                .trim();
+            String rawStatus =
+                (json['status'] ?? 'PENDING').toString().toUpperCase().trim();
             if (rawStatus == "DONE") rawStatus = "RESOLVED";
 
             tempReports.add(
@@ -186,6 +186,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         allReports = tempReports;
         _isLoading = false;
       });
+
+      debugPrint("✅ Total reports loaded: ${tempReports.length}");
     } catch (e) {
       debugPrint("❌ [DEBUG] GLOBAL FETCH ERROR: $e");
       if (mounted) setState(() => _isLoading = false);
@@ -419,14 +421,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Widget _detailRow(String l, String v) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      children: [
-        Text("$l ", style: const TextStyle(fontWeight: FontWeight.bold)),
-        Expanded(child: Text(v)),
-      ],
-    ),
-  );
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Text("$l ", style: const TextStyle(fontWeight: FontWeight.bold)),
+            Expanded(child: Text(v)),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -486,8 +488,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<Widget> _buildListContent() {
     final filtered = allReports.where((report) {
       // ✅ Search logic
-      bool matchesSearch =
-          report.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+      bool matchesSearch = report.title
+              .toLowerCase()
+              .contains(_searchQuery.toLowerCase()) ||
           report.reporter.toLowerCase().contains(_searchQuery.toLowerCase());
 
       bool matchesModule =
@@ -495,8 +498,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
       bool matchesStatus = true;
       if (activeStatus != "ALL") {
-        matchesStatus =
-            report.status.trim().toUpperCase() ==
+        matchesStatus = report.status.trim().toUpperCase() ==
             activeStatus.trim().toUpperCase();
       }
       return matchesSearch && matchesModule && matchesStatus;
@@ -591,8 +593,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.w900,
                 fontSize: 11,
-                color:
-                    (normalizedStatus == "RESOLVED" ||
+                color: (normalizedStatus == "RESOLVED" ||
                         normalizedStatus == "LOGGED")
                     ? Colors.green
                     : Colors.orange,

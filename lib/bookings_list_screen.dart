@@ -17,16 +17,15 @@ class BookingsListScreen extends StatefulWidget {
 
 class _BookingsListScreenState extends State<BookingsListScreen> {
   List<dynamic> _bookings = [];
-  List<dynamic> _filteredBookings = []; // ✅ Added for Search
+  List<dynamic> _filteredBookings = [];
   bool _isLoading = true;
-  final TextEditingController _searchController =
-      TextEditingController(); // ✅ Added Controller
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _fetchBookings();
-    _searchController.addListener(_filterSearch); // ✅ Listen for search changes
+    _searchController.addListener(_filterSearch);
   }
 
   @override
@@ -35,7 +34,34 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     super.dispose();
   }
 
-  // ✅ New Filter Logic
+  // ================= AUDIT LOGGING HELPER =================
+  Future<void> _logAudit(String action, String entity, String details,
+      {String? entityId, String? entityName}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token =
+          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
+
+      await http.post(
+        Uri.parse('${AppConfig.apiUrl}/audit/log'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': action,
+          'entity': entity,
+          'entityId': entityId,
+          'entityName': entityName,
+          'details': details,
+        }),
+      );
+      debugPrint("✅ Audit logged: $action - $entity");
+    } catch (e) {
+      debugPrint("❌ Audit log error: $e");
+    }
+  }
+
   void _filterSearch() {
     final query = _searchController.text.toLowerCase();
     setState(() {
@@ -46,7 +72,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     });
   }
 
-  // --- 1. FETCH BOOKINGS ---
   Future<void> _fetchBookings() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -55,12 +80,10 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
       final token =
           prefs.getString('auth_token') ?? prefs.getString('jwt_token');
 
-      final response = await http
-          .get(
-            Uri.parse('${AppConfig.apiUrl}/facilities/bookings'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 15));
+      final response = await http.get(
+        Uri.parse('${AppConfig.apiUrl}/facilities/bookings'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         List<dynamic> data = json.decode(response.body);
@@ -77,7 +100,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
           } else {
             _bookings = data;
           }
-          _filteredBookings = List.from(_bookings); // Initialize filtered list
+          _filteredBookings = List.from(_bookings);
           _isLoading = false;
         });
       }
@@ -87,11 +110,9 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // --- 2. UPDATE STATUS ---
   Future<void> _updateStatus(String bookingId, String newStatus) async {
     String? reason;
 
-    // ✅ Redesigned UI Dialog for Reason
     if (newStatus.toUpperCase() == "REJECTED" ||
         newStatus.toUpperCase() == "CANCELLED") {
       reason = await _showReasonDialog(newStatus);
@@ -117,6 +138,36 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
       );
 
       if (response.statusCode == 200) {
+        // Find the booking details for audit log
+        final booking = _bookings.firstWhere(
+          (b) => b['_id'] == bookingId,
+          orElse: () => null,
+        );
+        final userName = booking?['userName'] ?? 'Unknown';
+        final facilityName = booking?['facilityName'] ?? 'Unknown';
+
+        // ✅ AUDIT LOG - Log the status change
+        final auditDetails = '''
+Booking ${standardizedStatus.toLowerCase()}:
+• Resident: $userName
+• Facility: $facilityName
+• Booking Date: ${booking?['bookingDate']?.toString().split('T')[0] ?? 'Unknown'}
+• Time Slot: ${booking?['timeSlot'] ?? 'Unknown'}
+${reason != null ? '• Reason: $reason' : ''}
+''';
+
+        await _logAudit(
+          standardizedStatus == 'APPROVED'
+              ? 'APPROVE_BOOKING'
+              : (standardizedStatus == 'REJECTED'
+                  ? 'REJECT_BOOKING'
+                  : 'CANCEL_BOOKING'),
+          'FACILITY_BOOKING',
+          auditDetails,
+          entityId: bookingId,
+          entityName: userName,
+        );
+
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -131,7 +182,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     }
   }
 
-  // ✅ BEAUTIFIED REASON DIALOG
   Future<String?> _showReasonDialog(String action) async {
     TextEditingController reasonController = TextEditingController();
     return showDialog<String>(
@@ -228,63 +278,15 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
     );
   }
 
-  // --- 3. DELETE BOOKING ---
-  Future<void> _deleteBooking(String bookingId) async {
-    bool confirm =
-        await showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text("CONFIRM DELETE"),
-            content: const Text(
-              "Are you sure you want to remove this booking?",
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text("CANCEL"),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text(
-                  "DELETE",
-                  style: TextStyle(color: Colors.red),
-                ),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-
-    if (!confirm) return;
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token =
-          prefs.getString('auth_token') ?? prefs.getString('jwt_token');
-      final response = await http.delete(
-        Uri.parse('${AppConfig.apiUrl}/facilities/bookings/$bookingId'),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-      if (response.statusCode == 200) {
-        // ✅ CRITICAL: Refresh the list
-        await _fetchBookings();
-      }
-    } catch (e) {
-      debugPrint("Delete Error: $e");
-    }
-  }
-
-  // --- 4. SHOW PROOF DIALOG (CLOUDINARY READY) ---
   void _showProofDialog(String? proofPath) {
     String displayUrl = "";
 
     if (proofPath != null && proofPath.isNotEmpty) {
       if (proofPath.startsWith('http')) {
-        displayUrl = proofPath; // Full Cloudinary URL
+        displayUrl = proofPath;
       } else {
-        String cleanPath = proofPath.startsWith('/')
-            ? proofPath.substring(1)
-            : proofPath;
+        String cleanPath =
+            proofPath.startsWith('/') ? proofPath.substring(1) : proofPath;
         String baseUrl = AppConfig.apiUrl.replaceAll('/api', '');
         displayUrl = '$baseUrl/$cleanPath';
       }
@@ -379,8 +381,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                                       ),
                                     )
                                   : RefreshIndicator(
-                                      onRefresh:
-                                          _fetchBookings, // ✅ Swipe refresh
+                                      onRefresh: _fetchBookings,
                                       child: _filteredBookings.isEmpty
                                           ? const Center(
                                               child: Text(
@@ -468,7 +469,7 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
             width: 200,
             height: 35,
             child: TextField(
-              controller: _searchController, // ✅ Attached Controller
+              controller: _searchController,
               decoration: InputDecoration(
                 hintText: "By Name",
                 filled: true,
@@ -614,8 +615,8 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                 color: status == "APPROVED"
                     ? Colors.green
                     : (status == "REJECTED" || status == "CANCELLED"
-                          ? Colors.red
-                          : Colors.orange),
+                        ? Colors.red
+                        : Colors.orange),
               ),
             ),
           ),
@@ -648,16 +649,6 @@ class _BookingsListScreenState extends State<BookingsListScreen> {
                     color: Colors.orange,
                   ),
                 ],
-                IconButton(
-                  icon: const Icon(
-                    Icons.delete_forever,
-                    color: Colors.red,
-                    size: 20,
-                  ),
-                  onPressed: () => _deleteBooking(id),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
               ],
             ),
           ),

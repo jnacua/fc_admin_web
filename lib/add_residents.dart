@@ -19,8 +19,29 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
   final TextEditingController _contactController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
 
+  // ✅ Controllers for original owner (shown only for TENANT)
+  final TextEditingController _originalOwnerNameController =
+      TextEditingController();
+  final TextEditingController _originalOwnerContactController =
+      TextEditingController();
+  final TextEditingController _originalOwnerEmailController =
+      TextEditingController();
+
   String selectedType = "OWNER"; // Default dropdown value
   bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _blockController.dispose();
+    _lotController.dispose();
+    _contactController.dispose();
+    _emailController.dispose();
+    _originalOwnerNameController.dispose();
+    _originalOwnerContactController.dispose();
+    _originalOwnerEmailController.dispose();
+    super.dispose();
+  }
 
   // --- SAVE LOGIC ---
   Future<void> _handleSave() async {
@@ -31,36 +52,67 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
       return;
     }
 
+    // Validate original owner fields if tenant
+    if (selectedType == "TENANT") {
+      if (_originalOwnerNameController.text.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text("Original Owner Name is required for tenants!")),
+        );
+        return;
+      }
+    }
+
     setState(() => _isSaving = true);
 
     try {
-      // ✅ TARGET: Direct to Homeowners (status: active)
+      final blockLot =
+          "B ${_blockController.text.trim()} L ${_lotController.text.trim()}";
+
+      // ✅ Prepare base user data
+      Map<String, dynamic> userData = {
+        'name': _nameController.text.trim(),
+        'email': _emailController.text.trim(),
+        'mobileNumber': _contactController.text.trim(),
+        'blockLot': blockLot,
+        'type': selectedType, // OWNER or TENANT
+        'password': 'Password123!', // Default password
+        'role': 'resident',
+        'status': 'active',
+      };
+
+      // ✅ If tenant, add original owner information
+      if (selectedType == "TENANT") {
+        userData['originalOwnerName'] =
+            _originalOwnerNameController.text.trim();
+        userData['originalOwnerContact'] =
+            _originalOwnerContactController.text.trim();
+        userData['originalOwnerEmail'] =
+            _originalOwnerEmailController.text.trim();
+        userData['displayName'] =
+            '${_nameController.text.trim()} (Tenant of ${_originalOwnerNameController.text.trim()})';
+      } else {
+        userData['displayName'] = _nameController.text.trim();
+      }
+
       final response = await http
           .post(
             Uri.parse('${AppConfig.apiUrl}/auth/register'),
-            body: {
-              'name': _nameController.text.trim(),
-              'email': _emailController.text.trim(),
-              'mobileNumber': _contactController.text.trim(),
-              'blockLot':
-                  "B ${_blockController.text.trim()} L ${_lotController.text.trim()}",
-              'type': selectedType, // OWNER or TENANT
-              'password': 'Password123!', // Default password
-              'role': 'resident',
-              'status':
-                  'active', // ✅ KEY CHANGE: This makes them appear in Homeowners instantly
-            },
+            body: userData,
           )
           .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         if (mounted) {
-          // Success! Return true to HomeownersScreen to trigger _refreshData()
           Navigator.pop(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: Color(0xFF176F63),
-              content: Text("Resident added directly to Homeowners list!"),
+            SnackBar(
+              backgroundColor: const Color(0xFF176F63),
+              content: Text(
+                selectedType == "TENANT"
+                    ? "Tenant added successfully under ${_originalOwnerNameController.text.trim()}!"
+                    : "Resident added directly to Homeowners list!",
+              ),
             ),
           );
         }
@@ -83,22 +135,12 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
   }
 
   @override
-  void dispose() {
-    _nameController.dispose();
-    _blockController.dispose();
-    _lotController.dispose();
-    _contactController.dispose();
-    _emailController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       backgroundColor: Colors.white,
       child: SizedBox(
-        width: 600,
+        width: selectedType == "TENANT" ? 800 : 600,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(30.0),
           child: Column(
@@ -193,6 +235,60 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                       hint: "EMAIL@EXAMPLE.COM",
                       controller: _emailController,
                     ),
+
+                    // ✅ Original Owner Fields (only visible for TENANT)
+                    if (selectedType == "TENANT") ...[
+                      const SizedBox(height: 24),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.home_work,
+                                    size: 20, color: Colors.blue.shade700),
+                                const SizedBox(width: 8),
+                                Text(
+                                  "ORIGINAL OWNER INFORMATION",
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.blue.shade700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER NAME"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              hint: "ENTER ORIGINAL OWNER FULL NAME",
+                              controller: _originalOwnerNameController,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER CONTACT"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              hint: "09XXXXXXXXX",
+                              controller: _originalOwnerContactController,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLabel("ORIGINAL OWNER EMAIL"),
+                            const SizedBox(height: 8),
+                            _buildInputBox(
+                              hint: "OWNER@EXAMPLE.COM",
+                              controller: _originalOwnerEmailController,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -204,9 +300,8 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                     width: 140,
                     height: 45,
                     child: ElevatedButton(
-                      onPressed: _isSaving
-                          ? null
-                          : () => Navigator.pop(context),
+                      onPressed:
+                          _isSaving ? null : () => Navigator.pop(context),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.grey[300],
                         foregroundColor: Colors.black54,
@@ -252,6 +347,15 @@ class _AddResidentDialogState extends State<AddResidentDialog> {
                   ),
                 ],
               ),
+              if (selectedType == "TENANT")
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(
+                    "Note: Tenant's information will be linked to the original owner.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                ),
             ],
           ),
         ),

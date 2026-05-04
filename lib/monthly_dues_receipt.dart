@@ -7,77 +7,233 @@ class MonthlyDuesReceiptDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String name = (billData['userName'] ?? "RESIDENT")
-        .toString()
-        .toUpperCase();
+    final String name =
+        (billData['userName'] ?? "RESIDENT").toString().toUpperCase();
     final String month = (billData['month'] ?? "N/A").toString().toUpperCase();
     final double amount = (billData['amount'] ?? 0.0).toDouble();
+    final int year = (billData['year'] ?? DateTime.now().year).toInt();
 
     String dueDate = billData['dueDate'].toString();
     if (dueDate.contains('T')) {
       dueDate = dueDate.split('T')[0];
     }
 
+    final String status =
+        (billData['status'] ?? "UNPAID").toString().toUpperCase();
+    final bool isPaid = status == "PAID";
+    final String paidDate =
+        isPaid ? (billData['paidDate'] ?? "").toString() : "";
+    final String orNumber =
+        isPaid ? (billData['orNumber'] ?? "").toString() : "";
+
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.all(20),
-      child: SizedBox(
-        width: 550,
-        child: SingleChildScrollView(
-          child: Stack(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 30.0,
-                  vertical: 40.0,
+      backgroundColor: Colors.transparent,
+      child: Container(
+        width: 480,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(32),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.2),
+              blurRadius: 20,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Gradient Header
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF176F63), Color(0xFF0E4D44)],
                 ),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(32),
+                  topRight: Radius.circular(32),
+                ),
+              ),
+              child: Column(
+                children: [
+                  // Close button
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.close,
+                            color: Colors.white, size: 20),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // Logo and Title
+                  Container(
+                    width: 70,
+                    height: 70,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.1),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    child: Image.asset(
+                      'lib/assets/fcapplogo.jpg',
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => const Icon(
+                          Icons.assignment,
+                          size: 40,
+                          color: Color(0xFF176F63)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    "MONTHLY DUES",
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    "Fiesta Casitas Subdivision",
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withOpacity(0.9),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Scrollable Content
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // --- HEADER ---
-                    Row(
+                    // Status Badge
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 20),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 8),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isPaid
+                              ? [Colors.green.shade400, Colors.green.shade700]
+                              : [Colors.orange.shade400, Colors.red.shade600],
+                        ),
+                        borderRadius: BorderRadius.circular(30),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (isPaid ? Colors.green : Colors.orange)
+                                .withOpacity(0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isPaid
+                                ? Icons.check_circle
+                                : Icons.warning_amber_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            status,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Resident Information Card
+                    _buildCard(
+                      title: "MEMBER INFORMATION",
+                      icon: Icons.person_outline,
                       children: [
+                        _infoRow(Icons.person, "Account Name", name),
+                        const SizedBox(height: 12),
+                        _infoRow(Icons.calendar_today, "Billing Period",
+                            "$month $year"),
+                        const SizedBox(height: 12),
+                        _infoRow(Icons.event, "Due Date", dueDate),
+                        if (isPaid && paidDate.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _infoRow(Icons.check_circle_outline, "Paid Date",
+                              paidDate),
+                        ],
+                        if (isPaid && orNumber.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _infoRow(Icons.receipt, "OR Number", orNumber),
+                        ],
+                      ],
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // Charges Breakdown Card
+                    _buildCard(
+                      title: "CHARGES BREAKDOWN",
+                      icon: Icons.receipt_outlined,
+                      isHighlighted: true,
+                      children: [
+                        _chargeItem("Monthly Maintenance", amount),
+                        _chargeItem("Security Services", 0.00,
+                            subtitle: "Included in dues"),
+                        _chargeItem("Cleaning Services", 0.00,
+                            subtitle: "Included in dues"),
+                        _chargeItem("Common Area Utilities", 0.00,
+                            subtitle: "Included in dues"),
+                        const Divider(height: 24, thickness: 1),
                         Container(
-                          width: 150,
-                          height: 80,
+                          padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            border: Border.all(color: Colors.grey),
+                            color: const Color(0xFF176F63).withOpacity(0.1),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          padding: const EdgeInsets.all(8),
-                          child: Image.asset(
-                            'lib/assets/fcapplogo.jpg',
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) =>
-                                const Icon(Icons.receipt_long, size: 50),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: const [
-                              Text(
-                                "MONTHLY DUES",
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                "TOTAL AMOUNT DUE",
                                 style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                "FIESTA CASITAS SUBDIVISION",
-                                style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.bold,
+                                  color: Color(0xFF176F63),
                                 ),
                               ),
                               Text(
-                                "BINANGONAN, RIZAL, 1940",
-                                style: TextStyle(
-                                  fontSize: 10,
+                                "PHP ${amount.toStringAsFixed(2)}",
+                                style: const TextStyle(
+                                  fontSize: 20,
                                   fontWeight: FontWeight.bold,
+                                  color: Color(0xFF176F63),
                                 ),
                               ),
                             ],
@@ -85,147 +241,267 @@ class MonthlyDuesReceiptDialog extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 30),
 
-                    // --- SECTION 1: ACCOUNT INFORMATION ---
-                    _buildSectionHeader("BILL DETAILS"),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: _bodyDecoration(),
-                      child: Column(
-                        children: [
-                          _buildRow("ACCOUNT NAME:", name),
-                          _buildRow("BILLING MONTH:", month),
-                          _buildRow("BILLING TYPE:", "ASSOCIATION DUES"),
-                          _buildRow("DUE DATE:", dueDate),
-                          _buildRow("STATUS:", "UNPAID", isBoldValue: true),
-                        ],
-                      ),
-                    ),
                     const SizedBox(height: 20),
 
-                    // --- SECTION 2: CHARGES BREAKDOWN ---
-                    _buildSectionHeader("CHARGES BREAKDOWN"),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: _bodyDecoration(),
-                      child: Column(
+                    // Payment Instructions Card
+                    if (!isPaid)
+                      _buildCard(
+                        title: "PAYMENT INSTRUCTIONS",
+                        icon: Icons.payment_outlined,
                         children: [
-                          _buildRow(
-                            "MONTHLY MAINTENANCE:",
-                            "₱ ${amount.toStringAsFixed(2)}",
+                          _instructionItem(
+                            "1",
+                            "Pay at the subdivision office during office hours",
                           ),
-                          _buildRow("SECURITY & CLEANING:", "INCLUDED"),
-                          const Divider(color: Colors.black),
-                          _buildRow(
-                            "TOTAL CURRENT CHARGES:",
-                            "₱ ${amount.toStringAsFixed(2)}",
-                            isBoldValue: true,
+                          const SizedBox(height: 8),
+                          _instructionItem(
+                            "2",
+                            "Present this receipt when paying",
+                          ),
+                          const SizedBox(height: 8),
+                          _instructionItem(
+                            "3",
+                            "Keep the official receipt after payment",
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 30),
 
-                    // --- FOOTER ---
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.black, width: 2),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          "TOTAL DUE: ₱ ${amount.toStringAsFixed(2)}",
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
+                    const SizedBox(height: 16),
+
+                    // Footer Note
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.grey.shade200),
                       ),
-                    ),
-                    const SizedBox(height: 15),
-                    const Text(
-                      "* Please keep this copy for your records.",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontStyle: FontStyle.italic,
+                      child: Row(
+                        children: [
+                          Icon(
+                            isPaid ? Icons.verified : Icons.info_outline,
+                            color: isPaid ? Colors.green : Colors.grey.shade600,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              isPaid
+                                  ? "Thank you for your payment. Please keep this receipt for your records."
+                                  : "Please pay before the due date to avoid penalties.",
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade600,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              Positioned(
-                top: 5,
-                right: 5,
-                child: IconButton(
-                  icon: const Icon(
-                    Icons.cancel,
-                    color: Color(0xFF176F63),
-                    size: 30,
+            ),
+
+            // Action Button
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF176F63),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  onPressed: () => Navigator.pop(context),
+                  elevation: 2,
+                  minimumSize: const Size(double.infinity, 50),
+                ),
+                child: Text(
+                  isPaid ? "CLOSE RECEIPT" : "PROCEED TO PAYMENT",
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1,
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  // --- UI HELPERS (Matching your Water Receipt) ---
-  Widget _buildSectionHeader(String title) {
+  Widget _buildCard({
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+    bool isHighlighted = false,
+  }) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.grey[300],
-        border: Border.all(color: Colors.black),
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(8),
-          topRight: Radius.circular(8),
+        color: isHighlighted ? Colors.white : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isHighlighted
+              ? const Color(0xFF176F63).withOpacity(0.2)
+              : Colors.grey.shade200,
+          width: isHighlighted ? 1.5 : 1,
         ),
-      ),
-      child: Text(
-        title,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
-      ),
-    );
-  }
-
-  BoxDecoration _bodyDecoration() => const BoxDecoration(
-    border: Border(
-      left: BorderSide(color: Colors.black),
-      right: BorderSide(color: Colors.black),
-      bottom: BorderSide(color: Colors.black),
-    ),
-  );
-
-  Widget _buildRow(String label, String value, {bool isBoldValue = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: isBoldValue ? FontWeight.w900 : FontWeight.bold,
-              fontSize: 12,
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isHighlighted
+                  ? const Color(0xFF176F63).withOpacity(0.05)
+                  : Colors.transparent,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(20),
+                topRight: Radius.circular(20),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: const Color(0xFF176F63)),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF176F63),
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              children: children,
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _infoRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: Colors.grey.shade500),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.grey.shade700,
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _chargeItem(String label, double amount, {String? subtitle}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              Text(
+                amount > 0 ? "PHP ${amount.toStringAsFixed(2)}" : "INCLUDED",
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: amount > 0 ? Colors.black87 : Colors.green.shade600,
+                ),
+              ),
+            ],
+          ),
+          if (subtitle != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade500,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _instructionItem(String number, String text) {
+    return Row(
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(
+            color: const Color(0xFF176F63).withOpacity(0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: Text(
+              number,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF176F63),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey.shade700,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -76,17 +76,15 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   void _applyFilters() {
     setState(() {
       filteredBills = allWaterBills.where((bill) {
-        bool matchesStatus =
-            (currentStatusFilter == "ALL") ||
+        bool matchesStatus = (currentStatusFilter == "ALL") ||
             (bill['status'].toString().toUpperCase() ==
                 currentStatusFilter.toUpperCase());
-        bool matchesMonth =
-            (currentMonthFilter == "ALL MONTHS") ||
+        bool matchesMonth = (currentMonthFilter == "ALL MONTHS") ||
             (bill['month'].toString().toUpperCase() ==
                 currentMonthFilter.toUpperCase());
         bool matchesSearch = bill['userName'].toString().toLowerCase().contains(
-          _searchController.text.toLowerCase(),
-        );
+              _searchController.text.toLowerCase(),
+            );
         return matchesStatus && matchesMonth && matchesSearch;
       }).toList();
     });
@@ -169,32 +167,31 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
                                       ),
                                     )
                                   : filteredBills.isEmpty
-                                  ? const Center(
-                                      child: Text(
-                                        "NO WATER BILLS FOUND",
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    )
-                                  : ListView.builder(
-                                      padding: const EdgeInsets.all(8),
-                                      itemCount: filteredBills.length,
-                                      itemBuilder: (context, index) {
-                                        final bill = filteredBills[index];
-                                        final bool isPaid =
-                                            bill['status']
-                                                .toString()
-                                                .toUpperCase() ==
-                                            "PAID";
-                                        return Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 8.0,
+                                      ? const Center(
+                                          child: Text(
+                                            "NO WATER BILLS FOUND",
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
-                                          child: _buildRow(bill, isPaid),
-                                        );
-                                      },
-                                    ),
+                                        )
+                                      : ListView.builder(
+                                          padding: const EdgeInsets.all(8),
+                                          itemCount: filteredBills.length,
+                                          itemBuilder: (context, index) {
+                                            final bill = filteredBills[index];
+                                            final bool isPaid = bill['status']
+                                                    .toString()
+                                                    .toUpperCase() ==
+                                                "PAID";
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 8.0,
+                                              ),
+                                              child: _buildRow(bill, isPaid),
+                                            );
+                                          },
+                                        ),
                             ),
                           ),
                         ],
@@ -213,99 +210,100 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   // --- UI COMPONENTS ---
 
   Widget _buildHeader() => Container(
-    color: Colors.white,
-    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: const [
-            Icon(Icons.opacity, size: 30, color: Colors.blue),
-            SizedBox(width: 10),
-            Text(
-              "WATER BILLS",
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+        color: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: const [
+                Icon(Icons.opacity, size: 30, color: Colors.blue),
+                SizedBox(width: 10),
+                Text(
+                  "WATER BILLS",
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+                ),
+              ],
             ),
+            IconButton(onPressed: _loadData, icon: const Icon(Icons.refresh)),
           ],
         ),
-        IconButton(onPressed: _loadData, icon: const Icon(Icons.refresh)),
-      ],
-    ),
-  );
+      );
 
   Widget _buildSearchBar() => Expanded(
-    flex: 2,
-    child: Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: Colors.grey[200],
-        border: Border.all(color: Colors.black54),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: TextField(
-        controller: _searchController,
-        onChanged: (val) => _applyFilters(),
-        decoration: const InputDecoration(
-          hintText: "SEARCH HOUSEHOLD",
-          hintStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-          prefixIcon: Icon(Icons.search, size: 18),
-          border: InputBorder.none,
+        flex: 2,
+        child: Container(
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.grey[200],
+            border: Border.all(color: Colors.black54),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (val) => _applyFilters(),
+            decoration: const InputDecoration(
+              hintText: "SEARCH HOUSEHOLD",
+              hintStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+              prefixIcon: Icon(Icons.search, size: 18),
+              border: InputBorder.none,
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _buildMonthDropdown() => Container(
-    height: 40,
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    decoration: BoxDecoration(
-      color: Colors.grey[200],
-      border: Border.all(color: Colors.black54),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: currentMonthFilter,
-        icon: const Icon(
-          Icons.calendar_month,
-          size: 16,
-          color: Color(0xFF176F63),
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: Colors.grey[200],
+          border: Border.all(color: Colors.black54),
+          borderRadius: BorderRadius.circular(4),
         ),
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          color: Colors.black,
-          fontSize: 12,
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: currentMonthFilter,
+            icon: const Icon(
+              Icons.calendar_month,
+              size: 16,
+              color: Color(0xFF176F63),
+            ),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.black,
+              fontSize: 12,
+            ),
+            onChanged: (val) {
+              setState(() => currentMonthFilter = val!);
+              _applyFilters();
+            },
+            items: months
+                .map(
+                  (m) =>
+                      DropdownMenuItem(value: m, child: Text(m.toUpperCase())),
+                )
+                .toList(),
+          ),
         ),
-        onChanged: (val) {
-          setState(() => currentMonthFilter = val!);
-          _applyFilters();
-        },
-        items: months
-            .map(
-              (m) => DropdownMenuItem(value: m, child: Text(m.toUpperCase())),
-            )
-            .toList(),
-      ),
-    ),
-  );
+      );
 
   Widget _buildTabButton(String label, {required bool isActive}) => Container(
-    height: 35,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: isActive ? Colors.white : Colors.grey[700],
-        fontWeight: FontWeight.bold,
-        fontSize: 10,
-      ),
-    ),
-  );
+        height: 35,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFF176F63) : Colors.grey[300],
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isActive ? Colors.white : Colors.grey[700],
+            fontWeight: FontWeight.bold,
+            fontSize: 10,
+          ),
+        ),
+      );
 
   Widget _buildSummaryBox() {
     double total = filteredBills.fold(
@@ -381,100 +379,100 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   }
 
   Widget _buildMiniFilter(String text, bool active) => Container(
-    width: 55,
-    height: 16,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: active ? const Color(0xFF176F63) : Colors.grey[400],
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 9,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
+        width: 55,
+        height: 16,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF176F63) : Colors.grey[400],
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 9,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
 
   Widget _buildTableHeaders() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-    decoration: const BoxDecoration(
-      border: Border(
-        top: BorderSide(color: Colors.black, width: 1.5),
-        bottom: BorderSide(color: Colors.black, width: 1.5),
-      ),
-    ),
-    child: Row(
-      children: const [
-        Expanded(
-          flex: 3,
-          child: Text(
-            "HOUSEHOLD NAME",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        decoration: const BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Colors.black, width: 1.5),
+            bottom: BorderSide(color: Colors.black, width: 1.5),
           ),
         ),
-        Expanded(
-          flex: 1,
-          child: Text(
-            "TYPE",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
+        child: Row(
+          children: const [
+            Expanded(
+              flex: 3,
+              child: Text(
+                "HOUSEHOLD NAME",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 1,
+              child: Text(
+                "TYPE",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "TOTAL BILL",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "TOTAL PAID",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "STATUS",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "MONTH",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "TRANS. NO",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                "ACTIONS",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
         ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "TOTAL BILL",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "TOTAL PAID",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "STATUS",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "MONTH",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "TRANS. NO",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            "ACTIONS",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _buildRow(dynamic bill, bool isPaid) {
     return Container(
@@ -611,60 +609,60 @@ class _WaterBillScreenState extends State<WaterBillScreen> {
   }
 
   Widget _buildActionBtn(String label, VoidCallback onTap) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 65,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        color: const Color(0xFF176F63),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 8,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    ),
-  );
-
-  Widget _buildGenerateWaterBtn() => ElevatedButton.icon(
-    onPressed: () async {
-      final residentsList = await ApiService.fetchAllUsers();
-      if (!mounted) return;
-
-      // ✅ Now simply opens the dialog without passing a static rate.
-      // The Dialog itself will fetch the live rate from SharedPreferences.
-      final result = await showDialog(
-        context: context,
-        builder: (context) => GenerateWaterBillDialog(
-          residents: residentsList,
-          waterRate: 25.0, // Default fallback if storage is empty
+        onTap: onTap,
+        child: Container(
+          width: 65,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFF176F63),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 8,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ),
       );
-      if (result == true) _loadData();
-    },
-    icon: const Icon(Icons.water_drop, size: 16, color: Colors.white),
-    label: const Text(
-      "GENERATE WATER",
-      style: TextStyle(
-        color: Colors.white,
-        fontWeight: FontWeight.bold,
-        fontSize: 11,
-      ),
-    ),
-    style: ElevatedButton.styleFrom(
-      backgroundColor: const Color(0xFF176F63),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-    ),
-  );
+
+  Widget _buildGenerateWaterBtn() => ElevatedButton.icon(
+        onPressed: () async {
+          final residentsList = await ApiService.fetchAllUsers();
+          if (!mounted) return;
+
+          // ✅ Now simply opens the dialog without passing a static rate.
+          // The Dialog itself will fetch the live rate from SharedPreferences.
+          final result = await showDialog(
+            context: context,
+            builder: (context) => GenerateWaterBillDialog(
+              residents: residentsList,
+              waterRate: 25.0, // Default fallback if storage is empty
+            ),
+          );
+          if (result == true) _loadData();
+        },
+        icon: const Icon(Icons.water_drop, size: 16, color: Colors.white),
+        label: const Text(
+          "GENERATE WATER",
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 11,
+          ),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF176F63),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        ),
+      );
 
   PageRouteBuilder _noAnimationRoute(Widget screen) => PageRouteBuilder(
-    pageBuilder: (_, __, ___) => screen,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
-  );
+        pageBuilder: (_, __, ___) => screen,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      );
 }
